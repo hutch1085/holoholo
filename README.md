@@ -2,7 +2,7 @@
 
 Ride, sail and fly around the real Hawaiian Islands, free in your browser. No accounts, no ads.
 
-**Play it:** https://holoholo.alpacalolos.workers.dev
+**Play it:** https://holoholo.paani.workers.dev
 
 ![Holoholo](public/thumb.png)
 
