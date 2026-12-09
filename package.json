@@ -1,0 +1,20 @@
+{
+  "name": "holoholo",
+  "version": "1.68.0",
+  "private": true,
+  "description": "Ride, sail and fly around the real Hawaiian Islands — a free browser game made with three.js",
+  "license": "MIT",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --format=iife --minify --outfile=public/game.js && node -e \"require('fs').copyFileSync('src/mp/names.js', 'worker/names.js')\"",
+    "dev": "wrangler dev",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "dependencies": {
+    "fflate": "^0.8.3",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "wrangler": "^4.171.0"
+  }
+}

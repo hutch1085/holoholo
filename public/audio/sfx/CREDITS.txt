@@ -1,0 +1,28 @@
+Sound effects and ambience used by the game, with their sources.
+All Freesound recordings below are CC0 1.0 (public domain dedication); each one's licence was checked on its own Freesound page before download.
+They were trimmed, cut into seamless loops where needed, peak-normalised and re-encoded as mono MP3 for the game.
+
+file          source                                                                 author          licence
+bike_idle     https://freesound.org/s/362940/  CB400 ignition, idle, stop (idle section)   AlexanderChe    CC0
+bike_rev      https://freesound.org/s/362940/  same recording, light rev section           AlexanderChe    CC0
+heli          https://freesound.org/s/854493/  UH-60 Black Hawk hover loop                 qubodup         CC0
+boat_idle     https://freesound.org/s/454201/  speed boat outboards, low gear              kyles           CC0
+boat_run      https://freesound.org/s/637744/  outboard motor boat onboard, high speed     kyles           CC0
+surf          https://freesound.org/s/531015/  Ocean Waves                                 Noted451        CC0
+wind          https://freesound.org/s/403051/  wind in forest, strong                      teadrinker      CC0
+rain          https://freesound.org/s/167034/  Light Rain                                  soundrecorder7  CC0
+birds         https://freesound.org/s/752071/  Common myna and house sparrow               qubodup         CC0
+splash        https://freesound.org/s/9508/    SPLASH                                      petenice        CC0
+crash         https://freesound.org/s/237375/  Car Crash                                   squareal        CC0
+clank         https://freesound.org/s/151624/  Clank car crash collision                   qubodup         CC0
+thud          https://freesound.org/s/504626/  Body fall, heavy, dirt                      leonelmail      CC0
+thunder       https://freesound.org/s/244053/  Thunder                                     lennyboy        CC0
+shutter       https://freesound.org/s/431588/  iPhone camera capture                       pooky1          CC0
+horn          https://freesound.org/s/423990/  Car horn, two beeps                         AmishRob        CC0
+plane         https://freesound.org/s/145365/  Low airplane fly-by                         Snipperbes      CC0
+jet           https://freesound.org/s/189446/  Jet plane fly-by                            qubodup         CC0
+whoosh        https://freesound.org/s/60013/   Whoosh                                      qubodup         CC0
+rooster       https://freesound.org/s/435508/  Rooster crow 1                              BenjaminNelan   CC0
+whale         NOAA humpback whale song (U.S. government work, public domain), via the Internet Archive
+
+sfx.json lists each file's loop points (loopStart/loopEnd, seconds) and, for the motorcycle loops, the engine's firing frequency (f0, Hz).

@@ -1,0 +1,109 @@
+{
+"bike_idle": {
+"rms": -14.5,
+"dur": 2.249,
+"loopStart": 0.12,
+"loopEnd": 2.1288,
+"f0": 38.4,
+"xcorr": 0.202
+},
+"bike_rev": {
+"rms": -12.1,
+"dur": 2.235,
+"loopStart": 0.12,
+"loopEnd": 2.1147,
+"f0": 71.8,
+"xcorr": 0.293
+},
+"heli": {
+"rms": -14.1,
+"dur": 2.213,
+"loopStart": 0.12,
+"loopEnd": 2.0934,
+"xcorr": 0.121
+},
+"boat_idle": {
+"rms": -13.6,
+"dur": 3.24,
+"loopStart": 0.12,
+"loopEnd": 3.12
+},
+"boat_run": {
+"rms": -11.9,
+"dur": 4.24,
+"loopStart": 0.12,
+"loopEnd": 4.12
+},
+"surf": {
+"rms": -24.3,
+"dur": 22.24,
+"loopStart": 0.12,
+"loopEnd": 22.12
+},
+"wind": {
+"rms": -17.7,
+"dur": 16.24,
+"loopStart": 0.12,
+"loopEnd": 16.12
+},
+"rain": {
+"rms": -25.8,
+"dur": 14.24,
+"loopStart": 0.12,
+"loopEnd": 14.12
+},
+"birds": {
+"rms": -20.5,
+"dur": 20.24,
+"loopStart": 0.12,
+"loopEnd": 20.12
+},
+"splash": {
+"rms": -20.3,
+"dur": 2.025
+},
+"crash": {
+"rms": -24.0,
+"dur": 3.508
+},
+"clank": {
+"rms": -16.5,
+"dur": 0.534
+},
+"thud": {
+"rms": -25.0,
+"dur": 1.459
+},
+"thunder": {
+"rms": -20.9,
+"dur": 15.848
+},
+"shutter": {
+"rms": -21.8,
+"dur": 0.393
+},
+"horn": {
+"rms": -13.5,
+"dur": 0.589
+},
+"plane": {
+"rms": -19.7,
+"dur": 12.956
+},
+"jet": {
+"rms": -13.1,
+"dur": 17.581
+},
+"whoosh": {
+"rms": -16.3,
+"dur": 0.426
+},
+"rooster": {
+"rms": -15.0,
+"dur": 1.673
+},
+"whale": {
+"rms": -20.3,
+"dur": 19.9
+}
+}

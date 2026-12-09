@@ -1,0 +1,10 @@
+{
+  // Holoholo on its own website: the game's files, and the small multiplayer server (a Durable Object) at /ws
+  "name": "holoholo",
+  "main": "worker/worker.js",
+  "compatibility_date": "2025-06-01",
+  // the front page goes through worker/worker.js first (it adds the site's address to the link-preview tags)
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/", "/index.html"] },
+  "durable_objects": { "bindings": [{ "name": "RELAY", "class_name": "Relay" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Relay"] }]
+}
