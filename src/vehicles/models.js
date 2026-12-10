@@ -104,8 +104,11 @@ export function makeBike(paint = '#d62828', shirt = '#ff7f11', ride = 'street') 
     lean.add(mesh(box(0.42, 0.4, 0.015), glassS, 0, (A ? A.head[1] : 0.93) + 0.3, (A ? A.head[2] : 0.9) - 0.12, -0.42));   // tall screen
     for (const sx of [-1, 1]) lean.add(rod(new THREE.Vector3(sx * 0.12, 0.35, 0.45), new THREE.Vector3(sx * 0.3, 0.45, 0.35), 0.018, metal));   // crash bars
   }
-  const rider = makeRiderBody(shirt); if (A) rider.position.y = A.seatY - 0.89; lean.add(rider); root.userData.rider = rider;
-  swapIn(rider, 'art/people/riders.png', 'rider', { shirt, pants: '#4b4236', skin: '#b97a4a', hair: '#3a2617' });
+  const rider = makeRiderBody(shirt, undefined, { pack: false }); if (A) rider.position.y = A.seatY - 0.89; lean.add(rider); root.userData.rider = rider;
+  // the rider: the jet-ski riders' figure (the same seated pose), short hair, no beard, a tank top in the rider's colour.
+  // (It was the hiker, with long hair, a full beard and a hiking pack and bedroll: from the chase camera the pack stood
+  // out past his shoulders like shoulder pads, and the ask was for a generic local rider — playtest, v72.)
+  swapIn(rider, 'art/people/riders.png', 'ski', { shirt, pants: '#4b4236', skin: '#d9a07a', hair: '#3a2617' });
   root.userData.lean = lean; root.userData.light = hl;
   return root;
 }
