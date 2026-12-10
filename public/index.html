@@ -497,6 +497,11 @@ body.touchdev .xbtn{width:44px;height:44px}
 /* iPhone Home Screen app (iOS 26): ask for the whole screen — a page as tall as the screen gets the full viewport, and
    #app then reaches the bottom (main.js fitStandalone stretches it over whatever band is still left) */
 @media (display-mode:standalone),(display-mode:fullscreen){html{min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}}
+/* v72: iPhone Home Screen app, upright. iOS 26/27 lays its own blur over the top of an installed web app, about 40 pt below
+   the status bar (the Liquid Glass "scroll edge effect"): the clock and the speed readout sat in it, smeared (playtest).
+   No meta tag or CSS property turns it off while the game draws under the status bar, so the top of the HUD moves down
+   out of it. Only there: in Safari, on Android and sideways (no status bar) nothing moves. */
+@media (display-mode:standalone) and (orientation:portrait){@supports (-webkit-touch-callout:none){:root{--safe-t:calc(env(safe-area-inset-top,0px) + 30px)}}}
 /* the action prompt stepping aside for a call or landmark card (ui.hud) */
 #prompt.hid{opacity:0!important;visibility:hidden!important;pointer-events:none!important}
 /* ---- v70: the phone-screen audit ---- */

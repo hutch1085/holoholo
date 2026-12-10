@@ -51,7 +51,8 @@ function build(m, index, lod, col, pos) {
 // per-instance attributes every VAT mesh carries
 export function vatInstanceAttrs(geo, cap) {
   const ia = (n) => new THREE.InstancedBufferAttribute(new Float32Array(cap * n), n);
-  const A = { aClip: ia(4), aShirt: ia(3), aPants: ia(3), aSkin: ia(3), aHair: ia(3), aPrint: ia(4) };   // aPrint: flower colour + pattern size (0 = plain)
+  const A = { aClip: ia(4), aShirt: ia(3), aPants: ia(3), aSkin: ia(3), aHair: ia(3), aPrint: ia(4), aFade: ia(1) };   // aPrint: flower colour + pattern size (0 = plain)
+  A.aFade.array.fill(1);   // aFade: how much of the figure is there (1 = all; a person coming into the crowd dissolves in)
   for (const k in A) { A[k].setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k, A[k]); }
   return A;
 }
@@ -65,8 +66,8 @@ const HEAD = `
     return mix(vatFetch(aClip.x + f0), vatFetch(aClip.x + mod(f0 + 1.0, n)), f - f0);
   }`;
 const COLV = `
-  attribute vec4 aCol; attribute vec3 aShirt; attribute vec3 aPants; attribute vec3 aSkin; attribute vec3 aHair; attribute vec4 aPrint;
-  varying vec3 vPCol; varying vec4 vPrint; varying vec3 vRest; varying float vShirt;`;
+  attribute vec4 aCol; attribute vec3 aShirt; attribute vec3 aPants; attribute vec3 aSkin; attribute vec3 aHair; attribute vec4 aPrint; attribute float aFade;
+  varying vec3 vPCol; varying vec4 vPrint; varying vec3 vRest; varying float vShirt; varying float vFade;`;
 // an aloha print: five-petalled flowers scattered over the shirt, wrapped round the body and pinned to the cloth
 // (pattern space is the model's rest pose, so it doesn't swim as the body moves)
 const PRINT = `
@@ -104,13 +105,15 @@ export function vatMaterials(model) {
       {
         int r = int(aCol.a * 255.0 + 0.5); vec3 c = aCol.rgb;
         if (r == 0) c = aShirt; else if (r == 1) c = aPants; else if (r == 2) c = aSkin; else if (r == 3) c = aHair; else if (r == 5) c = aShirt * 0.68; else if (r == 6) c = aSkin * 0.8;
-        vPCol = c; vPrint = aPrint; vRest = position; vShirt = (r == 0 || r == 5) ? 1.0 : 0.0;
+        vPCol = c; vPrint = aPrint; vRest = position; vShirt = (r == 0 || r == 5) ? 1.0 : 0.0; vFade = aFade;
       }`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPCol;' + PRINT).replace('#include <color_fragment>', `#include <color_fragment>
+    // a dissolve, not a fade: dropping pixels in a fine noise pattern keeps the figure opaque (no sorting against the crowd)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPCol; varying float vFade;' + PRINT).replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      if (vFade < 0.995 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= vFade) discard;`).replace('#include <color_fragment>', `#include <color_fragment>
       diffuseColor.rgb *= vPCol;
       if (vPrint.a > 0.0 && vShirt > 0.5) { vec2 ap = alohaPrint(vRest, vPrint.a); diffuseColor.rgb = mix(mix(diffuseColor.rgb, diffuseColor.rgb * 0.66, ap.y), vPrint.rgb, ap.x); }`);
   };
-  mat.customProgramCacheKey = () => 'vat-lambert-3';
+  mat.customProgramCacheKey = () => 'vat-lambert-4';
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = (sh) => patch(sh, model);
   depth.customProgramCacheKey = () => 'vat-depth-1';

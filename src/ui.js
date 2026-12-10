@@ -296,7 +296,8 @@ export class UI {
     const lowToasts = touch && matchMedia('(orientation:landscape) and (max-height:430px)').matches;   // (short landscape: the toasts are at the bottom, between the stick and the buttons)
     // (off: with no room it waits; top: with no room it goes back to its own spot, on top — a toast or the station name is
     // three seconds of news: better read over a card than not shown)
-    const AVOID = { '#honuPing': 1, '#toasts': 1 }, FLOOR = { '#honuPing': 'off', '#toasts': 'top', '#station': 'top', '#flash': 'top', '#loc': 'top' };
+    const AVOID = { '#honuPing': 1, '#toasts': 1, '#flash': 1 },   // (the flash too, since v72: in the Home Screen app the HUD sits 30 px lower and the job panel reached it)
+           FLOOR = { '#honuPing': 'off', '#toasts': 'top', '#station': 'top', '#flash': 'top', '#loc': 'top' };
     for (const id of ['#coach', '#loc', '#sight', '#flash', '#station', '#banner', '#honuPing', '#toasts']) {
       const e = $(id); if (!e) continue;
       const added = id === '#honuPing' || id === '#toasts', extra = touch && !!FLOOR[id];
@@ -398,7 +399,10 @@ export class UI {
     // the floating pin is on unless you switch it off (a new player found it the single most useful thing, hidden in
     // Settings). Not over a card, and not once you're there (it sat on the helicopter over the landing ring)
     const ot0 = o && (o.to || o);
-    if (!o || g.save.settings.objPin === false || g.menu > 0 || Math.hypot(ot0.x - g.player.pos.x, ot0.z - g.player.pos.z) < 40) { el.style.display = 'none'; return; }
+    // and not while a card is up (a call, a landmark, a lesson, a chapter banner): moved aside, it still landed on the card
+    // or its buttons on a phone (playtest, v71: on the boat leg the marker covered the call). It comes back when the card goes.
+    const cardUp = ['#sight.on', '#coach.on', '#banner.on', '#dialog.on', '#results.on'].some(q => { const e = document.querySelector(q); return e && e.offsetParent !== null; });
+    if (!o || g.save.settings.objPin === false || g.menu > 0 || cardUp || Math.hypot(ot0.x - g.player.pos.x, ot0.z - g.player.pos.z) < 40) { el.style.display = 'none'; return; }
     // a far stop's pin floats higher (up to 28 m over it): at 6 m it sat on the vanishing point of the road ahead — right where
     // you look for the next turn and the traffic (playtest). Near it fades back: the stop's own beam and ring take over
     const dd = Math.hypot(ot0.x - g.player.pos.x, ot0.z - g.player.pos.z);

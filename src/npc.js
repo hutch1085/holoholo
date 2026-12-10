@@ -258,7 +258,10 @@ export class People {
     loadVat('art/people/crowd.png').then((models) => this.initVat(models)).catch((e) => console.warn('crowd models', e));
     this.surfSpots = [[21.6650, -158.0530], [21.6418, -158.0660], [21.6785, -158.0410], [21.5960, -158.1080], [21.2740, -157.8280], [21.2690, -157.8200], [21.2722, -157.8345], [21.2752, -157.8392], [20.9353, -156.3577], [22.2170, -159.5050], [21.8735, -159.4545], [19.6400, -155.9969], [21.2855, -157.6728], [20.9600, -156.6900]].map(([la, lo]) => lonLatToWorld(lo, la));
   }
-  setQuality(q) { this.limit = [36, 80, 130, 170][q]; }   // (the Carnival's crowd is most of it)
+  // limit: the people drawn in view, nearest first (a phone had 36, and the people behind you inside 30 m — drawn for their
+  // shadows — took their places: at the Carnival the 36th nearest was ~20 m ahead, and as you moved the ones at the edge
+  // of the 36 flicked on and off in front of you (playtest, v71). A far figure is ~900 triangles: 64 on a phone is ~25k more.
+  setQuality(q) { this.limit = [64, 96, 140, 170][q]; }
   initVat(models) {
     this.vat = CROWD_MODELS.map((name) => {
       const m = models[name]; if (!m) throw new Error('crowd model missing ' + name);
@@ -361,6 +364,8 @@ export class People {
   }
   streetWalkers(dt, focus) {
     const g = this.g; if ((this.swT = (this.swT || 0) - dt) > 0) return; this.swT = 0.25;
+    const jump = !this.swP || Math.hypot(focus.x - this.swP[0], focus.z - this.swP[1]) > 250; this.swP = [focus.x, focus.z];   // (a fast-travel or a respawn)
+    if (jump) this.arriveT = 1.5; else this.arriveT = Math.max(0, (this.arriveT || 0) - 0.25);
     const L = this.streetL || (this.streetL = []), T = g.traffic, km = (T && T.localKm) || 0, bf = (T && T.busyF) ?? 1;
     const hr = g.world.sky.hour, late = hr < 5.5 || hr > 22.5 ? 0.3 : hr < 7 || hr > 20.5 ? 0.65 : 1;
     const want = Math.min([26, 34, 44, 54][g.world.quality] ?? 34, Math.max(0, Math.round((km - 5) * 0.85 * Math.min(1, bf * 1.3) * late)));   // (km: road within ~650 m, from the traffic)
@@ -373,8 +378,10 @@ export class People {
       if (d > 300 || (L.length > want + 4 && (d > 150 || (dx * cfx + dz * cfz) / (d * cl) < cosV))) { p.dead = true; L.splice(i, 1); this.gone = true; }
     }
     if (L.length >= want) return;
-    // arriving in town (a fresh start, a fast-travel, a respawn: the street is empty and should not be), they are simply there
-    const fill = want >= 8 && L.length < want * 0.3;
+    // arriving in town (a fresh start, a fast-travel, a respawn: the street is empty and should not be), they are simply there.
+    // Only then: a jump of more than 250 m since the last look, or the first second and a half. (It also fired whenever the
+    // count ran low riding through town, and put people in plain sight 30 m ahead of you — playtest, v71.)
+    const fill = this.arriveT > 0 && want >= 8 && L.length < want * 0.3;
     const net = g.netAt(focus.x, focus.z); if (!net) return;
     const H = g.world.heights, B = g.world.buildings, S = g.world.sites, rnd = this.rnd;
     for (let made = 0, tries = 0; made < (fill ? 10 : 2) && tries < (fill ? 40 : 8); tries++) {
@@ -406,11 +413,15 @@ export class People {
     // The limit is on the people in view, nearest first. It used to take the first ones in the order they were made: a phone's
     // 36 went to the Carnival's crowd, then stayed with them — a mile into town they were still the 36 "drawn", and the
     // walkers on the street beside you never were (8 within 150 m on Kapahulu Ave, none shown).
-    if ((this.sortT = (this.sortT || 0) - dt) <= 0) { this.sortT = 0.5; for (const p of this.list) p.d2 = (p.x - cp.x) ** 2 + (p.z - cp.z) ** 2; this.list.sort((a, b) => a.d2 - b.d2); }
+    if ((this.sortT = (this.sortT || 0) - dt) <= 0) { this.sortT = 0.5; for (const p of this.list) p.d2 = ((p.x - cp.x) ** 2 + (p.z - cp.z) ** 2) * (p.shown ? 0.8 : 1); this.list.sort((a, b) => a.d2 - b.d2); }   // (those already shown keep their places a little longer: no swapping at the edge)
     const cam = g.world.camera; cam.updateMatrixWorld(); _fr.setFromProjectionMatrix(_pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-    let nearN = 0, nt = 0, done = 0; const simLim = Math.round(lim * 2.5);
+    // Who is drawn: the nearest `lim` in view; up to 12 more just out of view inside 30 m (their shadows fall into view),
+    // which don't count against it; and anyone on their way out, dissolving. Nobody appears or vanishes at once in view:
+    // a new person, or one who comes into the nearest `lim`, dissolves in over a third of a second; one who drops out of it
+    // dissolves away. (Out of view they are simply there or not.)
+    let nearN = 0, nt = 0, done = 0, nOff = 0, nOut = 0; const simLim = Math.round(lim * 2.5), fd = Math.min(1, dt * 3), shad = !!(g.world.renderer && g.world.renderer.shadowMap.enabled);
     for (const p of this.list) {
-      if (n >= lim || done >= simLim) break; done++;
+      if (done >= simLim) break; done++;
       if (p.mode === 'walk') {
         p.t -= dt; if (p.t < 0 && !p.road) { p.t = 3 + this.rnd() * 6; p.yaw += (this.rnd() - 0.5) * 2; p.dirx = Math.sin(p.yaw); p.dirz = Math.cos(p.yaw); }
         // sidewalk walkers keep following their road round bends (they used to walk straight on, off the kerb and into buildings)
@@ -443,30 +454,39 @@ export class People {
       let y = p.y, rx = 0;
       if (p.mode === 'lie') { rx = -Math.PI / 2; y = p.y + 0.15; }
       if (p.mode === 'surf') { y = W.height(p.x, p.z) - 0.55; }
-      if ((p.x - cp.x) ** 2 + (p.z - cp.z) ** 2 > 900) { _sp2.center.set(p.x, y + 1, p.z); if (!_fr.intersectsSphere(_sp2)) continue; }   // out of view (within 30 m: drawn anyway, for the shadow)
+      _sp2.center.set(p.x, y + 1, p.z); const inV = _fr.intersectsSphere(_sp2), close = (p.x - cp.x) ** 2 + (p.z - cp.z) ** 2 <= 900;
+      let fa = 1;
+      if (inV) {
+        if (n < lim) { p.fade = Math.min(1, (p.fade ?? 0) + fd); p.shown = true; n++; }
+        else { p.shown = false; p.fade = Math.max(0, (p.fade ?? 0) - fd); if (p.fade <= 0 || nOut >= 24) continue; nOut++; }
+        fa = p.fade;
+      } else {
+        p.fade = 1; p.shown = false;                                   // (unseen: whatever happens out of view, happens)
+        if (!close || !shad || nOff >= 12) continue; nOff++;           // within 30 m: drawn anyway, for the shadow
+      }
       _e.set(rx, p.yaw, 0, 'YXZ'); _q.setFromEuler(_e); _p.set(p.x, y, p.z); _s.setScalar(p.scale);
       if (V) {
         const c = V[p.mi || 0], near = nearN < 12 && (p.x - cp.x) ** 2 + (p.z - cp.z) ** 2 + (y - cp.y) ** 2 < 26 * 26 && c.near.n < c.near.cap;
-        const L = near ? c.near : c.far, k = L.n++; if (near) nearN++;
+        const L = near ? c.near : c.far; if (L.n >= L.cap) continue; const k = L.n++; if (near) nearN++;
         _m.compose(_p, _q, _s); L.mesh.setMatrixAt(k, _m);
         const v = clipVec(c.m, p.mode === 'walk' ? 'walk' : p.mode === 'wave' ? 'cheer' : 'idle', p.ph, p.mode === 'walk' ? p.sp / 1.25 : 1);
         L.A.aClip.setXYZW(k, v[0], v[1], v[2], v[3]); L.A.aShirt.setXYZ(k, p.shirt.r, p.shirt.g, p.shirt.b); L.A.aPants.setXYZ(k, p.pants.r, p.pants.g, p.pants.b);
         L.A.aSkin.setXYZ(k, p.skin.r, p.skin.g, p.skin.b); const hc = p.hair || HAIR[0]; L.A.aHair.setXYZ(k, hc.r, hc.g, hc.b);
         if (p.print) L.A.aPrint.setXYZW(k, p.print.r, p.print.g, p.print.b, 0.085); else L.A.aPrint.setW(k, 0);
+        L.A.aFade.setX(k, fa);
         if (p.mode === 'surf' && nb < 80) { _p.set(p.x, y + 0.5, p.z); _s.setScalar(1); _m.compose(_p, _q, _s); this.boards.setMatrixAt(nb, _m); this.boards.setColorAt(nb, p.shirt); nb++; }
         if (p.mode === 'lie' && nt < 40) {
           _e.set(0, p.yaw, 0); _q.setFromEuler(_e); _p.set(p.x - Math.sin(p.yaw) * 0.82, p.y + 0.03, p.z - Math.cos(p.yaw) * 0.82); _s.setScalar(1);
           _m.compose(_p, _q, _s); this.towels.setMatrixAt(nt, _m); this.towels.setColorAt(nt, TOWELS[(p.ph * 100 | 0) % TOWELS.length]); nt++;
         }
-        n++; continue;
+        continue;
       }
-      const near = (p.x - cp.x) ** 2 + (p.z - cp.z) ** 2 + (y - cp.y) ** 2 < 26 * 26 && this.lods[0].n < this.lods[0].cap, L = this.lods[near ? 0 : 1], k = L.n++;
+      const near = (p.x - cp.x) ** 2 + (p.z - cp.z) ** 2 + (y - cp.y) ** 2 < 26 * 26 && this.lods[0].n < this.lods[0].cap, L = this.lods[near ? 0 : 1]; if (L.n >= L.cap) continue; const k = L.n++;
       _m.compose(_p, _q, _s); L.mesh.setMatrixAt(k, _m); L.mesh.setColorAt(k, p.shirt);
       L.aSkin.setXYZ(k, p.skin.r, p.skin.g, p.skin.b); L.aPants.setXYZ(k, p.pants.r, p.pants.g, p.pants.b);
       L.aAnim.setXYZW(k, p.ph, p.mode === 'walk' ? 1 : p.mode === 'wave' ? -1 : 0, p.sleeve ?? 0.36, p.pant ?? 0.3);
       const hc = p.hair || HAIR[0]; L.aHair.setXYZW(k, hc.r, hc.g, hc.b, p.long || 0);
       if (p.mode === 'surf' && nb < 80) { _p.set(p.x, y + 0.5, p.z); _s.setScalar(1); _m.compose(_p, _q, _s); this.boards.setMatrixAt(nb, _m); this.boards.setColorAt(nb, p.shirt); nb++; }
-      n++;
     }
     _s.setScalar(1);
     this.boards.count = nb; this.towels.count = nt; this.towels.instanceMatrix.needsUpdate = true; if (this.towels.instanceColor) this.towels.instanceColor.needsUpdate = true;
