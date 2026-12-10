@@ -217,12 +217,25 @@ export class UI {
     // where the prompt shows the key, the card goes
     this.ovlT = (this.ovlT || 0) - dt;
     if (this.ovlT <= 0) {
-      this.ovlT = 0.2; const pr = $('#prompt'), sg = $('#sight'); let hid = false;
-      if (this.sightT > 0 && this.promptT > 0 && sg.classList.contains('on') && pr.classList.contains('on')) {
-        const a = sg.getBoundingClientRect(), b = pr.getBoundingClientRect();
-        if (a.width && b.width && a.bottom > b.top - 8 && a.top < b.bottom + 8 && a.right > b.left && a.left < b.right) { if (this.g.touch && document.body.classList.contains('touchdev')) hid = true; else this.hideSight(); }
+      this.ovlT = 0.2; const pr = $('#prompt'), sg = $('#sight'), touch = !!this.g.touch && document.body.classList.contains('touchdev'); let hid = false, drop = 0;
+      if (this.promptT > 0 && pr.classList.contains('on')) {
+        const sh = -(parseFloat(pr.style.marginBottom) || 0), b0 = pr.getBoundingClientRect(), b = { left: b0.left, right: b0.right, top: b0.top - sh, bottom: b0.bottom - sh, width: b0.width };   // (where the pill sits before any drop)
+        const over = (a, m) => a.width && b.width && a.bottom > b.top - m && a.top < b.bottom + m && a.right > b.left && a.left < b.right;
+        if (this.sightT > 0 && sg.classList.contains('on') && over(sg.getBoundingClientRect(), 8)) { if (touch) hid = true; else this.hideSight(); }
+        // phones: the lesson card, a banner or a flash over the pill (held sideways the lesson card covered it). With the
+        // yellow button lit the pill steps aside; a pill with something to read ("Slow down to stop") moves down below them
+        if (touch && !hid) {
+          let low = 0;
+          for (const id of ['#coach', '#banner', '#flash']) { const e = $(id), c = e && getComputedStyle(e); if (!c || c.display === 'none' || c.visibility === 'hidden' || +c.opacity < 0.05) continue; const a = e.getBoundingClientRect(); if (over(a, 6)) low = Math.max(low, a.bottom); }
+          if (low) {
+            const want = Math.round(low + 8 - b.top), app = $('#app'); let fl = (app ? app.clientHeight : innerHeight) - 14;
+            for (const id of ['#tStick', '#tAct', '#tBoost', '#tRadio']) { const e = $(id), r = e && e.offsetParent !== null ? e.getBoundingClientRect() : null; if (r && r.width && r.right > b.left && r.left < b.right) fl = Math.min(fl, r.top - 6); }
+            if (pr.classList.contains('key') || b.bottom + want > fl) hid = true; else drop = want;
+          }
+        }
       }
       pr.classList.toggle('hid', hid);
+      const mb = drop ? -drop + 'px' : ''; if (pr.style.marginBottom !== mb) pr.style.marginBottom = mb;
     }
     this.objective();
     this.miniT -= dt; if (this.miniT <= 0) { this.miniT = 0.08; this.minimap(); }
@@ -235,7 +248,7 @@ export class UI {
     // close in: which way it is, from where the camera looks (an arrow: "Hot!" alone left a 200 m circle to search)
     let arrow = '';
     if (d < 500 && c) { const cam = this.g.world.camera, f = cam.getWorldDirection(this._hv || (this._hv = new THREE.Vector3())), p = this.g.player.pos; const a = Math.atan2(c.pos[0] - p.x, c.pos[1] - p.z) - Math.atan2(f.x, f.z), k = Math.round(((a / (Math.PI / 4)) % 8 + 8) % 8); arrow = ' ' + ['↑', '↖', '←', '↙', '↓', '↘', '→', '↗'][k]; }
-    const t = (d < 200 ? 'Hot!' : d < 500 ? 'Warmer' : 'Golden Honu nearby') + arrow;
+    const t = (d < 200 ? 'Hot!' : d < 500 ? 'Warmer' : document.body.classList.contains('touchdev') ? 'Honu near' : 'Golden Honu nearby') + arrow;   // (phones: it sits under the speed readout, in a narrow column)
     if (el.dataset.t !== t) { el.dataset.t = t; el.querySelector('span').textContent = t; }
     el.style.setProperty('--p', (0.35 + 1.6 * d / 900).toFixed(2) + 's');
   }
@@ -267,15 +280,39 @@ export class UI {
   // banner, a sight card and a lesson card all in one place). Each one showing now drops just below anything it overlaps.
   stackTop() {
     const now = performance.now(); if (now - (this.stackAt || 0) < 90) return; this.stackAt = now;
-    const placed = [];
-    for (const id of ['#coach', '#loc', '#sight', '#flash', '#station', '#banner']) {
+    const placed = [], touch = document.body.classList.contains('touchdev');
+    // phones: the Golden Honu ping and the toasts stack too, and those two also keep off the fixed HUD (the speed readout,
+    // the buttons bar, the minimap and its street name, the mission panel). They sat on top of all of these: the ping on
+    // the clock and cash, a toast under the lesson card or across a banner. Neither goes lower than the stick and the
+    // buttons: with no room left it waits.
+    const fixed = [], box = (e) => { if (!e || e.offsetParent === null) return null; const c = getComputedStyle(e); if (c.visibility === 'hidden' || +c.opacity < 0.05) return null; const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 ? r : null; };
+    const ctrl = [];
+    if (touch) {
+      for (const id of ['#speedo', '#vbar', '#mini', '#mpanel', '#gps']) { const r = box($(id)); if (r) fixed.push(r); }
+      for (const id of ['#tStick', '#tAct', '#tBoost', '#tRadio']) { const r = box($(id)); if (r) ctrl.push(r); }
+    }
+    const app = $('#app'), AH = app ? app.clientHeight : innerHeight;
+    const floorFor = (r) => { let f = AH - 12; for (const c of ctrl) if (r.left < c.right && r.right > c.left) f = Math.min(f, c.top - 8); return f; };   // (the stick and the buttons only count where they are under it)
+    const lowToasts = touch && matchMedia('(orientation:landscape) and (max-height:430px)').matches;   // (short landscape: the toasts are at the bottom, between the stick and the buttons)
+    // (off: with no room it waits; top: with no room it goes back to its own spot, on top — a toast or the station name is
+    // three seconds of news: better read over a card than not shown)
+    const AVOID = { '#honuPing': 1, '#toasts': 1 }, FLOOR = { '#honuPing': 'off', '#toasts': 'top', '#station': 'top', '#flash': 'top', '#loc': 'top' };
+    for (const id of ['#coach', '#loc', '#sight', '#flash', '#station', '#banner', '#honuPing', '#toasts']) {
       const e = $(id); if (!e) continue;
-      const cs = getComputedStyle(e), sh = parseFloat(e.style.marginTop) || 0, me = id === '#coach';
-      if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05) { if (sh && !me) e.style.marginTop = ''; continue; }
-      const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4) continue;
+      const added = id === '#honuPing' || id === '#toasts', extra = touch && !!FLOOR[id];
+      if (added && (!touch || (id === '#toasts' && lowToasts))) { if (e.style.marginTop) e.style.marginTop = ''; e.classList.remove('stk-off', 'stk-top'); continue; }
+      const cs = getComputedStyle(e), sh = parseFloat(e.style.marginTop) || 0, me = id === '#coach', off = e.classList.contains('stk-off');
+      if (cs.display === 'none' || (!off && (cs.visibility === 'hidden' || +cs.opacity < 0.05)) || (id === '#honuPing' && !e.classList.contains('on'))) { if (sh && !me) e.style.marginTop = ''; e.classList.remove('stk-off', 'stk-top'); continue; }
+      const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4) { e.classList.remove('stk-off', 'stk-top'); continue; }
       const top = r.top - sh; let y = top;
-      for (let pass = 0, moved = true; moved && pass < 6; pass++) { moved = false; for (const p of placed) if (r.left < p.right - 4 && r.right > p.left + 4 && y < p.bottom + 8 && y + r.height > p.top - 8) { y = p.bottom + 8; moved = true; } }
+      const all = touch && AVOID[id] ? placed.concat(fixed) : placed;
+      for (let pass = 0, moved = true; moved && pass < 8; pass++) { moved = false; for (const p of all) if (r.left < p.right - 4 && r.right > p.left + 4 && y < p.bottom + 8 && y + r.height > p.top - 8) { y = p.bottom + 8; moved = true; } }
       const ns = me ? 0 : Math.max(0, Math.round(y - top));
+      if (extra) {   // no room above the stick and the buttons
+        const no = ns > 0 && top + ns + r.height > floorFor(r), tp = FLOOR[id] === 'top';
+        e.classList.toggle('stk-off', no && !tp); e.classList.toggle('stk-top', no && tp);
+        if (no) { if (sh) e.style.marginTop = ''; continue; }
+      } else e.classList.remove('stk-off', 'stk-top');
       if (!me && Math.abs(ns - sh) > 1) e.style.marginTop = ns ? ns + 'px' : '';
       placed.push({ left: r.left, right: r.right, top: top + ns, bottom: top + ns + r.height });
     }
@@ -377,9 +414,11 @@ export class UI {
     const now = performance.now();
     if (!this.pinBoxT || now - this.pinBoxT > 500) {
       this.pinBoxT = now; this.pinBoxes = [];
-      for (const sel of ['#mini', '#speedo', '#mpanel', '#top', '#gps']) { const e2 = document.querySelector(sel); if (!e2 || e2.offsetParent === null) continue; const r = e2.getBoundingClientRect(); if (r.width > 4 && r.height > 4) this.pinBoxes.push(r); }
+      for (const sel of ['#mini', '#speedo', '#mpanel', '#top', '#gps', '#tStick', '#tAct', '#tBoost', '#tRadio', '#coach.on']) { const e2 = document.querySelector(sel); if (!e2 || e2.offsetParent === null) continue; const r = e2.getBoundingClientRect(); if (r.width > 4 && r.height > 4) this.pinBoxes.push(r); }   // (the stick and the buttons: held sideways, the pin sat on RADIO; and the lesson card: the label ran under it)
     }
-    for (let pass = 0; pass < 2; pass++) for (const r of this.pinBoxes || []) if (x > r.left - 18 && x < r.right + 18 && y > r.top - 24 && y < r.bottom + 24) y = r.top > H / 2 ? r.top - 28 : r.bottom + 28;   // (twice: stepping off the minimap can land on the place name above it)
+    // the label counts too (it runs ~150 px to the right of the pin, to the left near the right edge): it lay across the mission panel
+    const fl0 = x > W - 150, lx0 = fl0 ? 150 : 18, lx1 = fl0 ? 18 : 150;
+    for (let pass = 0; pass < 3; pass++) for (const r of this.pinBoxes || []) if (x > r.left - lx1 && x < r.right + lx0 && y > r.top - 24 && y < r.bottom + 24) y = r.top > H / 2 ? r.top - 28 : r.bottom + 28;   // (more than once: stepping off the minimap can land on the place name above it)
     // never under the call / sight card: on a phone Tutu's first call sat right on top of the pink marker it asks you to follow
     const sg = this.sightEl || (this.sightEl = document.getElementById('sight'));
     if (sg && sg.classList.contains('on')) {

@@ -454,6 +454,7 @@ export class Coach {
   }
   // keep the card clear of the HUD: below whatever sits above it in the same columns (mission panel, minimap, speed…)
   place() {
+    if (!this.rz) { this.rz = true; addEventListener('resize', () => { this.placeT = 0; }); }   // (a phone turned round: place the card again at once, not from where it sat the other way up)
     const el = this.el; if (this.g.ui.map.open) { el.style.top = ''; return; }
     const r = el.getBoundingClientRect(); if (!r.width) return;
     const touch = document.body.classList.contains('touchdev'), W = innerWidth, H = innerHeight;

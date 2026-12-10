@@ -499,6 +499,52 @@ body.touchdev .xbtn{width:44px;height:44px}
 @media (display-mode:standalone),(display-mode:fullscreen){html{min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}}
 /* the action prompt stepping aside for a call or landmark card (ui.hud) */
 #prompt.hid{opacity:0!important;visibility:hidden!important;pointer-events:none!important}
+/* ---- v70: the phone-screen audit ---- */
+.stk-off{opacity:0!important;visibility:hidden!important}.stk-top{z-index:27!important}
+/* a long flash ("Gust! Fly lower — the wind is calmer by the water") wraps: on a phone held upright it ran off both sides */
+body.touchdev #flash{white-space:normal;width:max-content;max-width:calc(100vw - 28px - var(--safe-l) - var(--safe-r));text-align:center;line-height:1.15}
+@media (orientation:portrait){body.touchdev #flash{font-size:24px}body.touchdev #banner{top:52%}body.touchdev #mpanel.on ~ #gps{max-width:128px}body.touchdev.sightOn #toasts{top:calc(236px + var(--safe-t))}}   /* (toasts: the stack in ui.js puts them below a card now; the old fixed step put them on the buttons of a short phone) */   /* (the banner: below the mission panel, above the bike) */
+/* the Golden Honu ping: under the speed readout (at top centre it sat on the clock and cash; in a job, on the mission panel) */
+body.touchdev #honuPing{left:calc(12px + var(--safe-l));top:calc(108px + var(--safe-t));transform:none;font-size:12.5px;padding:4px 11px 4px 6px;gap:6px}
+body.touchdev #honuPing svg{width:22px;height:22px}
+/* a phone held sideways: the three buttons in one row (in two rows they reached up into the street name under the minimap,
+   and in a Safari tab into the minimap itself); toasts between the stick and the buttons; a smaller banner, lower down */
+@media (orientation:landscape) and (max-height:430px){
+.tc .tbtns{grid-template-columns:repeat(3,calc(var(--bw)*var(--k)))!important}
+.tc #tRadio{grid-column:1!important;grid-row:1!important}.tc #tBoost{grid-column:2!important;grid-row:1!important}.tc #tAct{grid-column:3!important;grid-row:1!important}
+body.touchdev #toasts{left:calc(170px + var(--safe-l));right:calc(272px + var(--safe-r));transform:none;max-width:none;align-items:center}
+body.touchdev #banner{top:54%}body.touchdev #banner.count{top:38%}body.touchdev #banner .bt{font-size:clamp(28px,5.2vw,44px)}body.touchdev #banner.count .bt{font-size:110px}
+body.touchdev #flash{max-width:min(46vw,400px)}
+/* the call / landmark card between the speed readout and the buttons bar (centred, its right edge lay over the clock and cash) */
+body.touchdev #sight{left:calc(164px + var(--safe-l));width:min(400px,calc(100vw - 390px - var(--safe-l) - var(--safe-r)));transform:translate(0,-8px)}body.touchdev #sight.on{transform:none}
+body.touchdev #sight .sb{-webkit-line-clamp:3}body.touchdev #sight.call .sb{-webkit-line-clamp:5}
+/* a lesson card and Tutu's radio line at once: the card lay over the line. The line waits */
+body.touchdev.coachOn #mpanel .mradio{display:none!important}
+body.touchdev #sight .sc{display:block;font-size:11px;margin-top:3px}   /* (the hint under a call, the "+$100" under a landmark: both were dropped sideways) */
+/* the chapter card: who and the lei on the left, the words and the numbers on the right (stacked, a 393 px tall screen showed a line and a half of the text and cut the numbers) */
+#results .card{display:grid;grid-template-columns:minmax(150px,30%) minmax(0,1fr);grid-template-rows:auto auto 1fr auto;column-gap:16px;width:min(800px,100%);align-content:start}
+#results .banner{grid-column:1/3;grid-row:1}
+#results .head{grid-column:1;grid-row:2;flex-direction:column;align-items:flex-start;gap:6px;padding-right:0}
+#results .medal{grid-column:1;grid-row:3;align-self:start;justify-self:start;transform:none;margin:6px 0 0}
+#results .say{grid-column:2;grid-row:2;margin:0 44px 8px 0;align-self:start}
+#results .stats{grid-column:2;grid-row:3;align-self:start}
+#results .row{grid-column:1/3;grid-row:4}
+}
+@media (orientation:landscape) and (max-height:360px){body.touchdev #mini{width:76px;height:76px}body.touchdev #gps{top:calc(200px + var(--safe-t))}body.touchdev #gps em{display:none}}
+/* a short phone held upright (iPhone SE): a tighter call / landmark card (it reached down over the stick and the buttons), a shorter radio line */
+@media (orientation:portrait) and (max-height:700px){
+body.touchdev #sight{padding:9px 12px 10px 9px;gap:9px}body.touchdev #sight .si{flex-basis:34px;height:34px}body.touchdev #sight .si svg{width:21px;height:21px}
+body.touchdev #sight .sn{font-size:19px}body.touchdev #sight .sb{font-size:12.5px;line-height:1.32}body.touchdev #sight .sc{font-size:11px;margin-top:4px}
+body.touchdev #mpanel .mradio span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:13px}
+body.touchdev.coachOn #mpanel .mradio{display:none!important}
+}
+/* the big map: its bar, the coordinates and the legend clear of the notch when the phone is sideways */
+.mapbar{left:calc(12px + var(--safe-l));right:calc(12px + var(--safe-r))}#mapCoord{left:calc(14px + var(--safe-l))}.legend{right:calc(14px + var(--safe-r))}
+/* cards and menus clear of the notch side too */
+.ov{padding-left:calc(16px + var(--safe-l));padding-right:calc(16px + var(--safe-r))}
+/* the quick-help card never taller than the screen */
+#help{max-height:calc(100% - 16px - var(--safe-t) - var(--safe-b));overflow:auto}
+.lnk{display:inline-block;min-height:34px;line-height:34px}
 </style>
 </head>
 <body>

@@ -13,7 +13,7 @@ const _R = {};   // scratch for road lookups
 
 const SPEED = [27, 24, 19, 17, 15, 12, 7, 6];
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3(), _c = new THREE.Color();
-const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere(new THREE.Vector3(), 3.5);
+const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere(new THREE.Vector3(), 3.5), _sp2 = new THREE.Sphere(new THREE.Vector3(), 2.2);
 // the traffic lives in a disc round you: cars appear between R_IN and R_OUT (closer than 320 m only behind you) and drive
 // off at R_DROP. It used to spread 40 cars (on a phone) out to 1150 m, which left about 3 within 150 m of you
 const R_IN = 80, R_OUT = 620, R_DROP = 720, KCAP = 170;   // KCAP: instances per body style (was 64)
@@ -357,9 +357,14 @@ export class People {
     let n = 0, nb = 0; const lim = Math.min(this.max, this.limit || this.max), cp = g.world.camera.position, V = this.vat;
     for (const L of this.lods) L.n = 0;
     if (V) for (const c of V) c.near.n = c.far.n = 0;
-    let nearN = 0, nt = 0;
+    // The limit is on the people in view, nearest first. It used to take the first ones in the order they were made: a phone's
+    // 36 went to the Carnival's crowd, then stayed with them — a mile into town they were still the 36 "drawn", and the
+    // walkers on the street beside you never were (8 within 150 m on Kapahulu Ave, none shown).
+    if ((this.sortT = (this.sortT || 0) - dt) <= 0) { this.sortT = 0.5; for (const p of this.list) p.d2 = (p.x - cp.x) ** 2 + (p.z - cp.z) ** 2; this.list.sort((a, b) => a.d2 - b.d2); }
+    const cam = g.world.camera; cam.updateMatrixWorld(); _fr.setFromProjectionMatrix(_pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    let nearN = 0, nt = 0, done = 0; const simLim = Math.round(lim * 2.5);
     for (const p of this.list) {
-      if (n >= lim) break;
+      if (n >= lim || done >= simLim) break; done++;
       if (p.mode === 'walk') {
         p.t -= dt; if (p.t < 0 && !p.road) { p.t = 3 + this.rnd() * 6; p.yaw += (this.rnd() - 0.5) * 2; p.dirx = Math.sin(p.yaw); p.dirz = Math.cos(p.yaw); }
         // sidewalk walkers keep following their road round bends (they used to walk straight on, off the kerb and into buildings)
@@ -390,6 +395,7 @@ export class People {
       let y = p.y, rx = 0;
       if (p.mode === 'lie') { rx = -Math.PI / 2; y = p.y + 0.15; }
       if (p.mode === 'surf') { y = W.height(p.x, p.z) - 0.55; }
+      if ((p.x - cp.x) ** 2 + (p.z - cp.z) ** 2 > 900) { _sp2.center.set(p.x, y + 1, p.z); if (!_fr.intersectsSphere(_sp2)) continue; }   // out of view (within 30 m: drawn anyway, for the shadow)
       _e.set(rx, p.yaw, 0, 'YXZ'); _q.setFromEuler(_e); _p.set(p.x, y, p.z); _s.setScalar(p.scale);
       if (V) {
         const c = V[p.mi || 0], near = nearN < 12 && (p.x - cp.x) ** 2 + (p.z - cp.z) ** 2 + (y - cp.y) ** 2 < 26 * 26 && c.near.n < c.near.cap;

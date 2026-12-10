@@ -311,7 +311,7 @@ export class Game {
     return null;
   }
   requestVehicle(kind) {
-    if (this.missions.active) { this.ui.toast(this.touch ? 'Finish or quit the mission first (Pause → Missions)' : 'Finish or quit the mission first (Esc → Missions)'); return; }
+    if (this.missions.active) { this.ui.toast(this.touch ? 'Finish or quit the mission first (MENU › Missions)' : 'Finish or quit the mission first (Esc › Missions)'); return; }
     const v = this.player; if (!v || v.kind === kind && v.crashT <= 0) return;
     const x = v.pos.x, z = v.pos.z, H = this.world.heights;
     this.fade(() => {
