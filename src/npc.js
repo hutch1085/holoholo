@@ -349,10 +349,56 @@ export class People {
     p.print = pv < PRINT_P[mi] ? PRINTS[Math.floor(pc * PRINTS.length)] : null;
     this.list.push(p); return p;
   }
+  // Sidewalk walkers round you, wherever there is a grid of streets: like the traffic, they live in a disc that moves with
+  // you. (Towns only had nine walkers each, within 350 m of the town's centre point: on most Honolulu streets the nearest
+  // person was a mile off.) New ones appear well up the street you are looking along (far enough to be a dozen pixels
+  // tall on this screen), or closer where you can't see them arrive: off the screen, or behind a building. The ones left
+  // behind go. Fewer late at night.
+  hidden(x, y, z) {   // is there a building between the camera and here?
+    const B = this.g.world.buildings, c = this.g.world.camera.position;
+    for (let k = 1; k <= 6; k++) { const t = 0.1 + k * 0.13; if (B.collide(c.x + (x - c.x) * t, c.z + (z - c.z) * t, 0.6, c.y + (y - c.y) * t, true)) return true; }
+    return false;
+  }
+  streetWalkers(dt, focus) {
+    const g = this.g; if ((this.swT = (this.swT || 0) - dt) > 0) return; this.swT = 0.25;
+    const L = this.streetL || (this.streetL = []), T = g.traffic, km = (T && T.localKm) || 0, bf = (T && T.busyF) ?? 1;
+    const hr = g.world.sky.hour, late = hr < 5.5 || hr > 22.5 ? 0.3 : hr < 7 || hr > 20.5 ? 0.65 : 1;
+    const want = Math.min([26, 34, 44, 54][g.world.quality] ?? 34, Math.max(0, Math.round((km - 5) * 0.85 * Math.min(1, bf * 1.3) * late)));   // (km: road within ~650 m, from the traffic)
+    const cam = g.world.camera, cf = cam.getWorldDirection(_p), cfx = cf.x, cfz = cf.z, cl = Math.hypot(cfx, cfz) || 1, fy = Math.atan2(cfx, cfz);
+    const tf = Math.tan(cam.fov * Math.PI / 360), cosV = Math.cos(Math.min(1.45, Math.atan(tf * cam.aspect) + 0.14)), dMin = Math.min(140, Math.max(60, 1.8 * (cam.userData.vh || 800) / (2 * tf) / 16));
+    // those you have left behind go; and when there are too many (night falls, you ride out of town), the ones you can't see
+    for (let i = L.length - 1; i >= 0; i--) {
+      const p = L[i]; if (p.dead) { L.splice(i, 1); continue; }
+      const dx = p.x - focus.x, dz = p.z - focus.z, d = Math.hypot(dx, dz) || 1;
+      if (d > 300 || (L.length > want + 4 && (d > 150 || (dx * cfx + dz * cfz) / (d * cl) < cosV))) { p.dead = true; L.splice(i, 1); this.gone = true; }
+    }
+    if (L.length >= want) return;
+    // arriving in town (a fresh start, a fast-travel, a respawn: the street is empty and should not be), they are simply there
+    const fill = want >= 8 && L.length < want * 0.3;
+    const net = g.netAt(focus.x, focus.z); if (!net) return;
+    const H = g.world.heights, B = g.world.buildings, S = g.world.sites, rnd = this.rnd;
+    for (let made = 0, tries = 0; made < (fill ? 10 : 2) && tries < (fill ? 40 : 8); tries++) {
+      // three in five ahead: half of those along the street you are looking down, the rest in the streets either side of it
+      const ahead = rnd() < 0.6, r = ahead ? (fill ? 30 : dMin) + rnd() * 130 : 32 + rnd() * 190, a = ahead ? fy + (rnd() - 0.5) * (rnd() < 0.5 ? 0.16 : 1.3) : rnd() * 6.283;
+      const x = focus.x + Math.sin(a) * r, z = focus.z + Math.cos(a) * r;
+      if (net.nearest(x, z, 45, 5, _R, true, 2) < 0) continue;                           // a town street (not a freeway or highway, not a tunnel)
+      const e = _R.e; if ((net.tw && net.tw[e]) || (net.ef && (net.ef[e] & 10)) || (net.structs && net.structs.elev && net.structs.elev[e])) continue;   // not a divided road, a bridge or a viaduct
+      const half = (net.ew ? net.ew[e] : RW[net.ec[e]]) / 2, side = rnd() < 0.5 ? 1 : -1; let px = 0, pz = 0, h = 0, ok = false;
+      for (const off of [half + 1.8, half + 2.7]) {
+        px = _R.x - _R.dz * off * side; pz = _R.z + _R.dx * off * side; h = H.h(px, pz);
+        if (h >= 0.4 && !B.collide(px, pz, 0.6, h + 0.5, true) && !(S && ((S.blocks && S.blocks(px, pz)) || S.collide(px, pz, 0.5, h + 0.5))) && !g.world.onPavement(px, pz, 0.3)) { ok = true; break; }
+      }
+      if (!ok || Math.hypot(px - focus.x, pz - focus.z) < 28) continue;
+      { const dx = px - cam.position.x, dz = pz - cam.position.z, d = Math.hypot(dx, dz) || 1; if (!fill && d < dMin && (dx * cfx + dz * cfz) / (d * cl) > cosV && !this.hidden(px, h + 1, pz)) continue; }   // close by and in view: only behind a building
+      const p = this.add(px, pz, h, 'walk'), dir = rnd() < 0.5 ? 1 : -1; p.dirx = _R.dx * dir; p.dirz = _R.dz * dir; p.yaw = Math.atan2(p.dirx, p.dirz); p.road = true; p.street = true;
+      L.push(p); made++;
+    }
+  }
   update(dt, focus) {
     const g = this.g, H = g.world.heights, W = g.world.water;
     this.u.uTime.value += dt; this.t -= dt;
     if (this.t <= 0) { this.t = 1.0; this.populate(focus); }
+    this.streetWalkers(dt, focus); if (this.gone) { this.gone = false; this.list = this.list.filter(p => !p.dead); }
     VAT_TIME.value += dt;
     let n = 0, nb = 0; const lim = Math.min(this.max, this.limit || this.max), cp = g.world.camera.position, V = this.vat;
     for (const L of this.lods) L.n = 0;
@@ -372,9 +418,11 @@ export class People {
           p.rt = 1.2 + this.rnd() * 0.8; const net = g.netAt(p.x, p.z);
           if (net && net.nearest(p.x, p.z, 40, 5, _R, true) >= 0) {
             const px = -_R.dz, pz = _R.dx, sd = Math.sign((p.x - _R.x) * px + (p.z - _R.z) * pz) || 1, sg = Math.sign(p.dirx * _R.dx + p.dirz * _R.dz) || 1;
-            let dx = _R.dx * sg + (_R.x + px * 6 * sd - p.x) * 0.12, dz = _R.dz * sg + (_R.z + pz * 6 * sd - p.z) * 0.12; const l = Math.hypot(dx, dz) || 1;
+            const off = p.street ? (net.ew ? net.ew[_R.e] : RW[net.ec[_R.e]]) / 2 + 1.8 : 6;   // (street walkers: their own road's kerb, not 6 m from any centre line — that is in the lane on a wide avenue)
+            let dx = _R.dx * sg + (_R.x + px * off * sd - p.x) * 0.12, dz = _R.dz * sg + (_R.z + pz * off * sd - p.z) * 0.12; const l = Math.hypot(dx, dz) || 1;
             p.dirx = dx / l; p.dirz = dz / l; p.yaw = Math.atan2(p.dirx, p.dirz);
-          }
+            if (p.street && _R.d > off + 7) { p.dirx = -p.dirx; p.dirz = -p.dirz; p.yaw += Math.PI; }   // walked off the end of the street: back again
+          } else if (p.street) p.dead = this.gone = true;
         }
         const nx = p.x + p.dirx * p.sp * dt, nz = p.z + p.dirz * p.sp * dt, h = H.h(nx, nz);
         let prop = g.world.sites && g.world.sites.collide(nx, nz, 0.3, p.y + 0.5);          // the mission sets' tables, trucks and stands
@@ -387,7 +435,7 @@ export class People {
             prop = true;
           } else prop = B.collide(nx + p.dirx * 0.7, nz + p.dirz * 0.7, 0.35, p.y + 0.5);
         }
-        if (h < 0.45 || h > p.y + 1.5 || prop || (p.road && p.t < -20) || (p.bound && !p.bound(nx, nz))) { p.dirx = -p.dirx; p.dirz = -p.dirz; p.yaw += Math.PI; p.t = 2; }
+        if (h < 0.45 || h > p.y + 1.5 || prop || (p.road && !p.street && p.t < -20) || (p.bound && !p.bound(nx, nz))) { p.dirx = -p.dirx; p.dirz = -p.dirz; p.yaw += Math.PI; p.t = 2; }
         else { p.x = nx; p.z = nz; p.y = h; }
       }
       // flee from player vehicle
@@ -459,28 +507,45 @@ export class Wildlife {
     return null;
   }
   forceArea(x, z, r, animal) { this.forced = { x, z, r, animal }; }
+  // Sea life that is left behind is kept for the next of its kind (they come up ahead of you more often now, and sculpting
+  // a pod of eight dolphins takes long enough to drop a frame).
+  put(k, o) { this.group.remove(o); const F = this.free || (this.free = { w: [], d: [], t: [] }); if (F[k].length < { w: 3, d: 24, t: 6 }[k]) F[k].push(o); else disposeDeep(o); }
+  get(k, make) { const F = this.free, o = F && F[k].length ? F[k].pop() : make(); this.group.add(o); return o; }
   update(dt, focus) {
     const g = this.g, W = g.world.water, H = g.world.heights;
     this.t -= dt;
     if (this.t <= 0) {
       this.t = 1.5;
+      // Sea life comes up where you are looking, and what you have left behind makes room for more ahead. (Whales, pods
+      // and honu were placed once and then stayed where they were: a boat under way had its five whales astern within a
+      // minute, and nothing new came up ahead until they were two miles back. Upright on a phone you see a 38° slice.)
+      const cf = g.world.camera.getWorldDirection(this._cf || (this._cf = new THREE.Vector3())), look = Math.atan2(cf.x, cf.z), cl = Math.hypot(cf.x, cf.z) || 1;
+      const astern = (x, z, far) => { const dx = x - focus.x, dz = z - focus.z, d = Math.hypot(dx, dz); return d > far && (dx * cf.x + dz * cf.z) / (d * cl) < 0.1; };
       const wa = this.inArea(this.wa, focus.x, focus.z, 3000) || (this.forced && this.forced.animal === 'whale' ? [this.forced.x, this.forced.z, this.forced.r] : null);
       const forcedW = this.forced && this.forced.animal === 'whale', season = g.world.sky.whaleSeason !== false;
-      if (wa && this.whales.length < (season || forcedW ? 5 : 0) && (season || forcedW)) {   // out of season, only a job's own whales
-        const near = this.whales.filter(w => Math.hypot(w.x - focus.x, w.z - focus.z) < 1100).length;   // the first one comes up ahead and crosses your path
+      // in season they are in all the islands' waters, not only the named grounds: there, five; elsewhere a pair now and then
+      const capW = forcedW ? 5 : !season || this.forced ? (wa && season ? 5 : 0) : wa ? 5 : 2;
+      if (!this.forced && capW && this.whales.length >= capW) { const k = this.whales.findIndex(w => w.st !== 'breach' && astern(w.x, w.z, 1300)); if (k >= 0) { const w = this.whales[k]; this.put('w', w.o); this.whales.splice(k, 1); } }
+      if (this.whales.length < capW && (wa || this.rnd() < 0.2)) {   // out of season, only a job's own whales
+        const near = this.whales.filter(w => Math.hypot(w.x - focus.x, w.z - focus.z) < 600).length >= 2;   // the first two come up close ahead and cross your path; the rest further out
         const s = forcedW ? this.waterSpot(this.forced.x, this.forced.z, 450, 2000, 22)
-          : this.waterSpot(focus.x, focus.z, near ? 350 : 160, near ? 1200 : 420, 15, g.player.yaw, near ? 3.2 : 1.2);
-        if (s) { const o = makeWhale(); o.scale.setScalar(0.95 + this.rnd() * 0.25); this.group.add(o); this.whales.push({ o, x: s[0], z: s[1], yaw: !near && !forcedW ? g.player.yaw + (this.rnd() < 0.5 ? -1.4 : 1.4) : this.rnd() * 6.28, st: 'surface', t: 8 + this.rnd() * 10, y: -1, blowT: 2, pitch: 0, roll: 0, spotted: false, calf: this.rnd() < 0.3 }); }
+          : this.waterSpot(focus.x, focus.z, near ? 350 : 160, near ? 1000 : 450, wa ? 15 : 30, look, near ? 1.1 : 0.9);
+        // (their heading: across what you are looking at, so they stay in the picture instead of swimming out of it)
+        if (s) { const o = this.get('w', makeWhale); o.scale.setScalar(0.95 + this.rnd() * 0.25); this.whales.push({ o, x: s[0], z: s[1], yaw: !forcedW ? look + (this.rnd() < 0.5 ? -1 : 1) * (1.15 + this.rnd() * 0.5) : this.rnd() * 6.28, st: 'surface', t: 8 + this.rnd() * 10, y: forcedW ? -1 : -9, blowT: forcedW ? 2 : 4, pitch: 0, roll: 0, spotted: false, calf: this.rnd() < 0.3 }); }
       }
       const da = this.inArea(this.da, focus.x, focus.z, 2000) || (this.forced && this.forced.animal === 'dolphin' ? [this.forced.x, this.forced.z, this.forced.r] : null);
-      const podCap = g.world.quality === 0 ? 2 : 4;
-      if (da && this.pods.filter(q => !q.spotted).length < podCap && this.pods.length < podCap + 1) {   // (phones: two pods — eight dolphins each is a lot of draws)
-        const c = this.forced && this.forced.animal === 'dolphin' ? [this.forced.x, this.forced.z] : [focus.x, focus.z];
-        const fd = this.forced && this.forced.animal === 'dolphin';
-        const s = fd ? this.waterSpot(c[0], c[1], 250, 1500, 10) : this.waterSpot(c[0], c[1], 180, 900, 8, g.player.yaw, 2.4);
+      // spinners rest in bays all round the islands: in their named waters three or four pods, elsewhere one now and then
+      const fd = this.forced && this.forced.animal === 'dolphin';
+      const podCap = fd || da ? (g.world.quality === 0 ? 3 : 4) : this.forced ? 0 : 1;   // (a dolphin is one draw: a phone had two pods, now three)
+      if (!this.forced && this.pods.length >= podCap) { const k = this.pods.findIndex(q => q.st === 'roam' && astern(q.x, q.z, 1000)); if (k >= 0) { for (const m of this.pods[k].list) { this.put('d', m.o); } this.pods.splice(k, 1); } }
+      if (podCap && this.pods.filter(q => !q.spotted).length < podCap && this.pods.length < podCap + 1 && (da || fd || this.rnd() < 0.12)) {
+        const c = fd ? [this.forced.x, this.forced.z] : [focus.x, focus.z];
+        const s = fd ? this.waterSpot(c[0], c[1], 250, 1500, 10) : this.waterSpot(c[0], c[1], 150, 600, 8, look, 1.4);
         if (s) {
-          const pod = { x: s[0], z: s[1], yaw: this.rnd() * 6.28, list: [], spotted: false, st: 'roam', cool: 0, rideT: 0, slowT: 0 };
-          for (let i = 0; i < 8; i++) { const o = makeDolphin(); this.group.add(o); const ox = (this.rnd() - 0.5) * 14, oz = (this.rnd() - 0.5) * 18; pod.list.push({ o, ox, oz, ph: this.rnd() * 6.28, sp: 0.9 + this.rnd() * 0.4, px: s[0] + ox, pz: s[1] + oz, y: -1, vy: 0, leap: 0, leapT: 3 + this.rnd() * 12, spin: 0, spinV: 0 }); }
+          // (a pod found ahead sets off to cross in front of you, 120–350 m out, instead of in any direction)
+          const ca = 120 + this.rnd() * 230, cs = (this.rnd() - 0.5) * 300, tx = focus.x + cf.x / cl * ca + cf.z / cl * cs, tz = focus.z + cf.z / cl * ca - cf.x / cl * cs;
+          const pod = { x: s[0], z: s[1], yaw: fd ? this.rnd() * 6.28 : Math.atan2(tx - s[0], tz - s[1]), list: [], spotted: false, st: 'roam', cool: 0, rideT: 0, slowT: 0 };
+          for (let i = 0; i < 8; i++) { const o = this.get('d', makeDolphin); o.rotation.set(0, 0, 0); const ox = (this.rnd() - 0.5) * 14, oz = (this.rnd() - 0.5) * 18; pod.list.push({ o, ox, oz, ph: this.rnd() * 6.28, sp: 0.9 + this.rnd() * 0.4, px: s[0] + ox, pz: s[1] + oz, y: -1, vy: 0, leap: 0, leapT: 3 + this.rnd() * 12, spin: 0, spinV: 0 }); }
           this.pods.push(pod);
         }
       }
@@ -490,15 +555,17 @@ export class Wildlife {
       if (this.turtles.length && !this.tb.some(([tx, tz]) => Math.hypot(tx - focus.x, tz - focus.z) < 2200)) { for (const o of this.turtles) { this.group.remove(o); disposeDeep(o); } this.turtles = []; }
       // honu out on the reef flats: wherever you're near shallow water (1.5–9 m), a few swimming and coming up to breathe
       this.swim = this.swim || [];
-      if (this.swim.length < 5 && (g.player.kind === 'boat' || (g.player.kind === 'heli' && g.player.pos.y < 160) || this.swim.length < 2)) {
-        const s2 = this.waterSpot(focus.x, focus.z, 25, 170, 1.5, g.player.kind === 'boat' ? g.player.yaw : null, 2.6, 9);
-        if (s2) { const o = makeTurtle(); o.scale.setScalar(0.9 + this.rnd() * 0.35); this.group.add(o); this.swim.push({ o, x: s2[0], z: s2[1], yaw: this.rnd() * 6.28, ph: this.rnd() * 6.28, up: 0 }); }
+      const afloat = g.player.kind === 'boat' || (g.player.kind === 'heli' && g.player.pos.y < 160), capH = afloat ? 8 : 4;   // (was five from a boat, two from the shore)
+      if (this.swim.length >= capH) { const k = this.swim.findIndex(t => astern(t.x, t.z, 200)); if (k >= 0) { const t = this.swim[k]; this.put('t', t.o); this.swim.splice(k, 1); } }
+      if (this.swim.length < capH) {
+        const s2 = this.waterSpot(focus.x, focus.z, 25, 170, 1.5, look, 1.3, 9);
+        if (s2) { const o = this.get('t', makeTurtle); o.scale.setScalar(0.9 + this.rnd() * 0.35); this.swim.push({ o, x: s2[0], z: s2[1], yaw: this.rnd() * 6.28, ph: this.rnd() * 6.28, up: 0 }); }
       }
       // (sailboats, catamarans and tour helicopters round you: Ambient, with the rest of the near-you traffic)
     }
     for (let i = (this.swim || []).length - 1; i >= 0; i--) {
       const t = this.swim[i], d = Math.hypot(t.x - focus.x, t.z - focus.z);
-      if (d > 600) { this.group.remove(t.o); disposeDeep(t.o); this.swim.splice(i, 1); continue; }
+      if (d > 600) { this.put('t', t.o); this.swim.splice(i, 1); continue; }
       t.ph += dt * 0.35; t.x += Math.sin(t.yaw) * 0.45 * dt; t.z += Math.cos(t.yaw) * 0.45 * dt; t.yaw += Math.sin(t.ph * 0.7) * 0.15 * dt;
       const dep = H.raw(t.x, t.z, false); if (dep > -1.2 || dep < -10) t.yaw += dt * 0.9;   // stay over the reef, off the sand
       t.up = Math.max(0, Math.sin(t.ph));   // up for a breath, then back down along the reef
@@ -511,7 +578,7 @@ export class Wildlife {
     for (let i = this.whales.length - 1; i >= 0; i--) {
       const w = this.whales[i]; w.t -= dt;
       const d = Math.hypot(w.x - focus.x, w.z - focus.z);
-      if (d > (this.forced && this.forced.animal === 'whale' ? 6000 : 3200)) { this.group.remove(w.o); disposeDeep(w.o); this.whales.splice(i, 1); continue; }
+      if (d > (this.forced && this.forced.animal === 'whale' ? 6000 : 3200)) { this.put('w', w.o); this.whales.splice(i, 1); continue; }
       const sp = w.st === 'dive' ? 1.5 : 2.2; w.x += Math.sin(w.yaw) * sp * dt; w.z += Math.cos(w.yaw) * sp * dt; w.yaw += Math.sin(performance.now() * 0.0001 + i) * 0.02 * dt;
       if (H.raw(w.x + Math.sin(w.yaw) * 60, w.z + Math.cos(w.yaw) * 60, false) > -12) w.yaw += dt * 0.8;
       let ty = -1.2, tp = 0, tail = 0;
@@ -530,7 +597,7 @@ export class Wildlife {
     const now = performance.now() * 0.001;
     for (let i = this.pods.length - 1; i >= 0; i--) {
       const p = this.pods[i]; const d = Math.hypot(p.x - focus.x, p.z - focus.z);
-      if (d > (p.spotted && p.st !== 'ride' ? 1500 : this.forced && this.forced.animal === 'dolphin' ? 4500 : 3000)) { for (const m of p.list) { this.group.remove(m.o); disposeDeep(m.o); } this.pods.splice(i, 1); continue; }
+      if (d > (p.spotted && p.st !== 'ride' ? 1500 : this.forced && this.forced.animal === 'dolphin' ? 4500 : 3000)) { for (const m of p.list) { this.put('d', m.o); } this.pods.splice(i, 1); continue; }
       p.cool = Math.max(0, (p.cool || 0) - dt);
       let vx, vz;
       if (p.st === 'ride' && Math.hypot(focus.x + bfx * 5 - p.x, focus.z + bfz * 5 - p.z) > 150) { p.st = 'roam'; p.cool = 90; }   // you jumped away (fast travel, a reset): they stay put

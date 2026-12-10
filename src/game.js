@@ -7,6 +7,7 @@ import { Bike, Heli, Boat } from './vehicles/vehicles.js';
 import { ChaseCam } from './camera.js';
 import { Traffic, People, Wildlife } from './npc.js';
 import { Ambient } from './ambient.js';
+import { Birds } from './birds.js';
 import { Weather } from './weather.js';
 import { Features } from './features.js';
 import { Sights } from './sights.js';
@@ -92,6 +93,7 @@ export class Game {
     this.people = new People(this); s.add(this.people.group);
     this.wildlife = new Wildlife(this); s.add(this.wildlife.group);
     this.ambient2 = new Ambient(this); s.add(this.ambient2.group);
+    this.birds = new Birds(this); s.add(this.birds.group);
     this.features = new Features(this); s.add(this.features.group);
     this.sights = new Sights(this);
     this.volcano = new Volcano(this); s.add(this.volcano.group);
@@ -122,7 +124,7 @@ export class Game {
   }
   applySettings() {
     const s = this.save.settings;
-    this.world.setQuality(s.quality); if (this.world.shadows) this.world.shadows.setEnabled(s.shadows !== false); this.traffic.setQuality(s.quality); this.people.setQuality(s.quality); this.ambient2 && this.ambient2.setQuality(s.quality);
+    this.world.setQuality(s.quality); if (this.world.shadows) this.world.shadows.setEnabled(s.shadows !== false); this.traffic.setQuality(s.quality); this.people.setQuality(s.quality); this.ambient2 && this.ambient2.setQuality(s.quality); this.birds && this.birds.setQuality(s.quality);
     this.ui.unit = s.units; this.audio.setVol(s.music, s.sfx);
     document.getElementById('fps').style.display = s.fps ? '' : 'none';
     this.input.vibrate = s.vibrate !== false;
@@ -513,6 +515,7 @@ export class Game {
       this.people.update(simDt, focus);
       this.wildlife.update(simDt * tl, focus);
       this.ambient2.update(simDt * Math.min(tl, 2), focus);
+      this.birds.update(simDt * Math.min(tl, 2), focus);
       this.features.update(simDt * Math.min(tl, 2), focus);
       this.volcano.update(simDt * Math.min(tl, 2), focus);
       this.weather.update(simDt * Math.min(tl, 3), focus, w.camera.position);

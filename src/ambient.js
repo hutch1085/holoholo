@@ -52,6 +52,7 @@ const ZONES = [
 const SURF = [[-158.0535, 21.6650, 150, 450, 'Pipeline', 'w'], [-158.0400, 21.6790, 135, 650, 'Sunset Beach', 'w'], [-158.0660, 21.6420, 155, 500, 'Waimea Bay', 'w'], [-158.0950, 21.6000, 160, 600, 'Haleʻiwa', 'w'], [-156.2970, 20.9420, 190, 500, 'Peʻahi (Jaws)', 'w'], [-159.5035, 22.2210, 175, 500, 'Hanalei Bay', 'w'], [-156.6380, 21.0140, 160, 400, 'Honolua Bay', 'w'],
   [-157.8285, 21.2735, 5, 500, 'Waikiki (Queens & Canoes)', 's'], [-157.8545, 21.2855, 10, 300, 'Ala Moana Bowls', 's'], [-157.8040, 21.2530, 20, 400, 'Diamond Head', 's'], [-159.4580, 21.8710, 0, 350, 'Poʻipu', 's']];
 
+const _cf = new THREE.Vector3();
 export class Ambient {
   constructor(game) {
     this.g = game; this.group = new THREE.Group(); this.group.name = 'ambient';
@@ -62,7 +63,7 @@ export class Ambient {
     this.surf = SURF.map(([lo, la, hd, len, name, season]) => { const [x, z] = W2(lo, la); const a = hd * Math.PI / 180; return { x, z, fx: Math.sin(a), fz: -Math.cos(a), len, name, season, t: this.rnd() * 8, seen: false }; });
     this.bow = null; this.max = { planes: 6, ships: 9, local: 8, air: 3 }; this.air = [];
   }
-  setQuality(q) { this.max = { planes: [2, 4, 6, 7][q], ships: [4, 6, 9, 11][q], local: [4, 6, 8, 11][q], air: [1, 2, 3, 4][q] }; }
+  setQuality(q) { this.max = { planes: [2, 4, 6, 7][q], ships: [4, 6, 9, 11][q], local: [8, 9, 10, 12][q], air: [2, 3, 3, 4][q] }; }
   // ---------- aircraft ----------
   spawnPlane(ap, mode) {
     const g = this.g, H = g.world.heights, jet = ap.jet && this.rnd() < 0.85;
@@ -136,38 +137,56 @@ export class Ambient {
     }
   }
   drop(i) { const p = this.planes[i]; this.group.remove(p.o); disposeDeep(p.o); this.planes.splice(i, 1); }
+  // Small craft and local aircraft come and go more often now (the ones behind you make room for ones ahead), and building
+  // a helicopter or a boat takes a few milliseconds — a dropped frame each time. So one that goes is kept, up to three of
+  // a kind, and the next of its kind is that one again.
+  retire(o, key) { this.group.remove(o); const P = this.pool || (this.pool = {}), L = P[key] || (P[key] = []); if (L.length < 3) L.push(o); else disposeDeep(o); }
+  take(key) { const L = this.pool && this.pool[key], o = L && L.length ? L.pop() : null; if (o) this.group.add(o); return o; }
   // a tour helicopter or a light plane on a line that passes 150 m - 1.2 km from you; flying yourself, some come by at your height
   spawnLocalAir(focus) {
     const g = this.g, H = g.world.heights, v = g.player, heli = this.rnd() < 0.6;
-    const a = this.rnd() * 6.283, R = 2800 + this.rnd() * 2600, sx = focus.x + Math.cos(a) * R, sz = focus.z + Math.sin(a) * R;
-    const hx = focus.x - sx, hz = focus.z - sz, L = Math.hypot(hx, hz), off = (this.rnd() < 0.5 ? -1 : 1) * (150 + this.rnd() * 1050);
-    const tx = focus.x + hz / L * off, tz = focus.z - hx / L * off, dx = tx - sx, dz = tz - sz, L2 = Math.hypot(dx, dz);
-    let o;
-    if (heli) {
+    // Routed across the sky you are looking at. (They came from any bearing, three to five km out, to pass somewhere within
+    // 1.2 km of you: seen upright on a phone — a 38° slice — one was in view under a tenth of the time.) Two in three cross
+    // from one side to the other, half a km to a mile ahead; the rest come toward you from ahead and pass to one side.
+    const cf = g.world.camera.getWorldDirection(_cf), cl = Math.hypot(cf.x, cf.z) || 1, fx = cf.x / cl, fz = cf.z / cl;
+    const spd = heli ? 50 + this.rnd() * 10 : 60 + this.rnd() * 12, agl = heli ? 160 + this.rnd() * 280 : 320 + this.rnd() * 420, cross = this.rnd() < 0.65;
+    const flying = v.kind === 'heli' && !v.landed && v.alt > 20;
+    const ahead = Math.max(500, agl * 2.1) + this.rnd() * 750;                                          // (high ones pass further off: 30° up is the top of the screen)
+    const side = cross ? (this.rnd() - 0.5) * 500 : (this.rnd() < 0.5 ? -1 : 1) * (180 + this.rnd() * 300);   // (a head-on one never comes straight down your own track)
+    const rel = cross ? (this.rnd() < 0.5 ? 1 : -1) * (1.05 + this.rnd()) : Math.PI + (this.rnd() - 0.5) * 0.5, ca = Math.cos(rel), sa = Math.sin(rel);
+    const ux = fx * ca - fz * sa, uz = fx * sa + fz * ca, run = cross ? 1800 + this.rnd() * 900 : 3000 + this.rnd() * 1200, T = run / spd, lead = flying ? 1 : 0.7;
+    const px = focus.x + (v.vel ? v.vel.x : 0) * T * lead + fx * ahead - fz * side, pz = focus.z + (v.vel ? v.vel.z : 0) * T * lead + fz * ahead + fx * side;   // where you will be by then
+    const sx = px - ux * run, sz = pz - uz * run, dx = ux, dz = uz, L2 = 1;
+    let o = this.take(heli ? 'heli' : 'prop');
+    if (o) { /* one from before */ } else if (heli) {
       const c = [['#1f6fb2', '#ffffff'], ['#f2b705', '#1d1d1d'], ['#111418', '#c9a227'], ['#e8eef2', '#d62828'], ['#c0392b', '#f4f1de']][Math.floor(this.rnd() * 5)];
       o = makeTourHeli(c[0]); const u = o.userData; if (u.bucket) u.bucket.visible = false; if (u.winch) u.winch.visible = false; if (u.disc) u.disc.material.opacity = 0.16;
       addNavLights(o, [[1.25, 1.25, 0.3, '#ff2a1a', 0.7], [-1.25, 1.25, 0.3, '#22ff5a', 0.7], [0, 2.95, -1.0, '#ff2a1a', 0.9, 1], [0, 2.2, -6.6, '#ffffff', 0.8, 2]]);
     } else { o = makeTurboprop(['#e8eef2', '#d7262e', '#1b5fa8', '#f2a900'][Math.floor(this.rnd() * 4)]); o.scale.setScalar(0.55); o.userData.gear.visible = false; }
-    this.group.add(o);
-    const agl = heli ? 160 + this.rnd() * 280 : 380 + this.rnd() * 520;
+    if (!o.parent) this.group.add(o);
     const alt = v.kind === 'heli' && !v.landed && v.alt > 60 && this.rnd() < 0.45 ? Math.max(v.pos.y + (this.rnd() - 0.5) * 140, Math.max(0, H.h(focus.x, focus.z)) + 90) : null;
     const y0 = alt ?? Math.max(0, H.h(sx, sz)) + agl;
-    this.air.push({ o, heli, ux: dx / L2, uz: dz / L2, x: sx, z: sz, y: y0, v: heli ? 50 + this.rnd() * 10 : 60 + this.rnd() * 12, agl, alt, yaw: Math.atan2(dx, dz), roll: 0, pitch: heli ? 0.1 : 0, t: 0, dmin: 1e9 });
+    this.air.push({ o, heli, ux: dx / L2, uz: dz / L2, x: sx, z: sz, y: y0, v: spd, agl, alt, yaw: Math.atan2(dx, dz), roll: 0, pitch: heli ? 0.1 : 0, t: 0, dmin: 1e9 });
   }
   updateLocalAir(dt, focus) {
     const g = this.g, H = g.world.heights, v = g.player;
     this.laT = (this.laT ?? 1.5) - dt;
-    if (this.laT <= 0) { this.laT = 6 + this.rnd() * 8; if (this.air.length < this.max.air) this.spawnLocalAir(focus); }
+    if (this.laT <= 0) { this.laT = 4 + this.rnd() * 6; if (this.air.length < this.max.air) this.spawnLocalAir(focus); }
+    const cf = g.world.camera.getWorldDirection(_cf), cl = Math.hypot(cf.x, cf.z) || 1, flying = v.kind === 'heli' && !v.landed && v.alt > 20 && !(v.crashT > 0);
     for (let i = this.air.length - 1; i >= 0; i--) {
       const p = this.air[i], o = p.o, u = o.userData; p.t += dt;
       p.x += p.ux * p.v * dt; p.z += p.uz * p.v * dt;
       // clear the ground ahead (ridges come up fast at 50 m/s)
       let gy = 0; for (const k of [0, 300, 700, 1200]) gy = Math.max(gy, H.h(p.x + p.ux * k, p.z + p.uz * k, false));
-      const ty = Math.max(p.alt ?? gy + p.agl, gy + (p.heli ? 90 : 160));
-      p.y = damp(p.y, ty, p.heli ? 0.5 : 0.35, dt);
+      // (now that they are routed across your path: when you are flying, one that comes within 450 m at your height moves 105 m above or below you: clear of the 90 m "near miss")
+      if (flying && !p.sep && Math.abs(p.y - v.pos.y) < 55 && Math.hypot(p.x - v.pos.x, p.z - v.pos.z) < 450) p.sep = (p.y >= v.pos.y ? 1 : -1) * 105;
+      const ty = Math.max((p.alt ?? gy + p.agl) + (p.sep || 0), gy + (p.heli ? 90 : 160));
+      p.y = damp(p.y, ty, p.sep ? 0.9 : p.heli ? 0.5 : 0.35, dt);
       p.pitch = damp(p.pitch, (p.heli ? 0.1 : 0) - Math.max(-0.25, Math.min(0.25, (ty - p.y) * 0.004)), 1.5, dt);
       const d = Math.hypot(p.x - focus.x, p.z - focus.z); p.dmin = Math.min(p.dmin, d);
-      if ((d > p.dmin + 1500 && d > 6000) || d > 9500) { this.group.remove(o); disposeDeep(o); this.air.splice(i, 1); continue; }
+      // gone once it has passed and is out of sight (2.4 km off and not where you are looking, or 5 km anywhere): the next one comes in ahead
+      const seen = ((p.x - focus.x) * cf.x + (p.z - focus.z) * cf.z) / ((d || 1) * cl) > 0.45;
+      if ((d > p.dmin + 900 && d > (seen ? 5200 : 2400)) || d > 9500) { this.retire(o, p.heli ? 'heli' : 'prop'); this.air.splice(i, 1); continue; }
       o.position.set(p.x, p.y, p.z); o.rotation.set(-p.pitch, p.yaw, p.roll, 'YXZ');
       if (p.heli) { u.rotor.rotation.y += dt * 28; u.tail.rotation.x += dt * 50; }
       else if (u.props) for (const pr of u.props) pr.rotation.z += dt * 40;
@@ -196,20 +215,30 @@ export class Ambient {
   }
   // how far to the nearest land (the 9 m coastline mask), up to max
   shoreDist(x, z, max) { const H = this.g.world.heights; for (let r = 25; r <= max; r *= 1.6) for (let a = 0; a < 8; a++) if (H.land(x + Math.cos(a * 0.785) * r, z + Math.sin(a * 0.785) * r) === 1) return r; return max + 1; }
-  // small craft round you: half within ~800 m, the rest out to 2 km; the close ones only behind the camera
+  // Small craft round you: two in three in the water you are facing, the rest anywhere out to 2 km. Close ones only where
+  // the camera can't see them appear: "close" is where a boat would be more than ~9 px long on this screen (380 m on a
+  // phone held upright, 650 m on a monitor). (They were spread evenly all the way round: looking out to sea from Lahaina
+  // on a phone, four boats shared 360° and the 38° you could see usually held none.) The ones put ahead start out heading
+  // for the water just in front of you, so they come to you instead of wandering off. Arriving somewhere with no boats
+  // about (a fast-travel, a fresh start), the first three are simply there.
   spawnLocalBoat(focus) {
-    const H = this.g.world.heights, cam = this.g.world.camera, cf = cam.getWorldDirection(new THREE.Vector3());
+    const H = this.g.world.heights, cam = this.g.world.camera, cf = cam.getWorldDirection(_cf), cl = Math.hypot(cf.x, cf.z) || 1, look = Math.atan2(cf.x, cf.z);
+    const tf = Math.tan(cam.fov * Math.PI / 360), hf = Math.atan(tf * cam.aspect) + 0.14, cosV = Math.cos(Math.min(1.4, hf));   // the edge of the screen, and a little
+    const dIn = Math.min(650, Math.max(380, 6 * (cam.userData.vh || 800) / (2 * tf) / 9)), fill = this.ships.reduce((a, s) => a + (s.local && Math.hypot(s.x - focus.x, s.z - focus.z) < 1500 ? 1 : 0), 0) < 3;
     for (let k = 0; k < 10; k++) {
-      const near = this.rnd() < 0.5, r = near ? 200 + this.rnd() * 600 : 800 + this.rnd() * 1200, a = this.rnd() * 6.283;
-      const x = focus.x + Math.cos(a) * r, z = focus.z + Math.sin(a) * r;
+      const front = this.rnd() < 0.66, near = this.rnd() < 0.5, r = front ? 300 + this.rnd() * 1100 : near ? 200 + this.rnd() * 600 : 800 + this.rnd() * 1200;
+      const a = front ? look + (this.rnd() - 0.5) * 1.7 : this.rnd() * 6.283;
+      const x = focus.x + Math.sin(a) * r, z = focus.z + Math.cos(a) * r;
       if (!H.isWater(x, z) || H.h(x, z, false) > -1) continue;
-      if (r < 650) { const dx = x - cam.position.x, dz = z - cam.position.z, L = Math.hypot(dx, dz) || 1; if ((dx * cf.x + dz * cf.z) / L > 0.15) continue; }
+      { const dx = x - cam.position.x, dz = z - cam.position.z, L = Math.hypot(dx, dz) || 1; if (L < (fill ? 180 : dIn) && (dx * cf.x + dz * cf.z) / (L * cl) > cosV) continue; }
       if (this.ships.some(s => Math.hypot(s.x - x, s.z - z) < 120)) continue;
       const sd = this.shoreDist(x, z, 800); if (sd < 40) continue;
       const pick = (w) => { let t = this.rnd() * w.reduce((a, b) => a + b[1], 0); for (const [k2, p] of w) if ((t -= p) <= 0) return k2; return w[0][0]; };
       const kind = sd < 160 ? pick([['wala', 35], ['ski', 30], ['sail', 20], ['fish', 15]]) : sd < 520 ? pick([['ski', 22], ['sail', 32], ['cat', 20], ['fish', 26]]) : pick([['fish', 42], ['sail', 32], ['cat', 26]]);
-      const o = this.makeShip(kind); this.group.add(o);
-      this.ships.push({ o, kind, local: true, x, z, yaw: this.rnd() * 6.283, v: { fish: 5, ski: 13, wala: 2.4, sail: 4.5, cat: 5.5 }[kind] * (0.75 + this.rnd() * 0.5), len: o.userData.len || 6, beam: o.userData.beam || 2, wT: 0 });
+      const o = this.take('b' + kind) || this.makeShip(kind); if (!o.parent) this.group.add(o);
+      // (ahead: bound for a point 80–350 m in front of you, a little to one side)
+      const ta = 80 + this.rnd() * 270, ts = (this.rnd() - 0.5) * 360, tx = focus.x + (cf.x * ta + cf.z * ts) / cl, tz = focus.z + (cf.z * ta - cf.x * ts) / cl;
+      this.ships.push({ o, kind, local: true, x, z, yaw: front ? Math.atan2(tx - x, tz - z) : this.rnd() * 6.283, v: { fish: 5, ski: 13, wala: 2.4, sail: 4.5, cat: 5.5 }[kind] * (0.75 + this.rnd() * 0.5), len: o.userData.len || 6, beam: o.userData.beam || 2, wT: 0 });
       return true;
     }
     return false;
@@ -249,9 +278,12 @@ export class Ambient {
       }
     }
     const now = performance.now() * 0.001;
+    const camS = g.world.camera, cfS = camS.getWorldDirection(_cf), clS = Math.hypot(cfS.x, cfS.z) || 1, cosS = Math.cos(Math.min(1.4, Math.atan(Math.tan(camS.fov * Math.PI / 360) * camS.aspect) + 0.2));
     for (let i = this.ships.length - 1; i >= 0; i--) {
       const s = this.ships[i], d = Math.hypot(s.x - focus.x, s.z - focus.z);
-      if (d > (s.lane ? 9500 : s.local ? 2600 : 6000)) { this.group.remove(s.o); disposeDeep(s.o); this.ships.splice(i, 1); continue; }
+      // (a small boat goes once it is 900 m behind you, or a mile off anywhere but on screen: it makes room for one ahead)
+      const dotS = s.local ? ((s.x - focus.x) * cfS.x + (s.z - focus.z) * cfS.z) / ((d || 1) * clS) : 1;
+      if (d > (s.lane ? 9500 : s.local ? (dotS < -0.25 ? 900 : dotS < cosS ? 1500 : 2600) : 6000)) { if (s.local) this.retire(s.o, 'b' + s.kind); else { this.group.remove(s.o); disposeDeep(s.o); } this.ships.splice(i, 1); continue; }
       if (s.lane) {
         const w = s.lane.w; let [ax, az] = w[s.seg - 1], [bx, bz] = w[s.seg]; let L = Math.hypot(bx - ax, bz - az);
         s.u += s.dir * s.v * dt / L;

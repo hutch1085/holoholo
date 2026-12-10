@@ -11,6 +11,7 @@ Ride, sail and fly around the real Hawaiian Islands, free in your browser. No ac
 - **59 side jobs**: deliveries, races, rescues, firefighting, photo tours, whale and dolphin spotting
 - **A motorcycle, a speedboat and a helicopter**, plus rides and upgrades to buy in the Garage
 - **43 Golden Honu** to find, **66 landmarks**, live Honolulu radio, day and night, island weather
+- **A world that is lived in**: traffic, people on the sidewalks, boats and helicopters, whales in season, spinner dolphins, honu, and birds (ʻiwa, white terns, mynahs, shearwaters, tropicbirds), all sculpted in code
 - **Multiplayer**: everyone nearby shows up in free roam; parties are invite only. No chat
 - **Phones, keyboards and gamepads**. It installs as a Home Screen app
 
@@ -49,6 +50,7 @@ npm run deploy
 | `src/game.js` | The game: vehicles, saving, interactions, the day |
 | `src/world/` | Terrain, imagery, water, roads, buildings, trees, sky and the hand-built places |
 | `src/vehicles/` | The motorcycle, boat and helicopter, traffic, planes, people and sea life |
+| `src/npc.js`, `src/ambient.js`, `src/birds.js` | Traffic, people and sea life; boats, ships and aircraft; birds |
 | `src/missions.js` | The story and the jobs (their text and routes are in `public/data/missions.json`) |
 | `src/ui.js` | The HUD, minimap, big map, menus, Garage and Settings |
 | `src/coach.js` | The welcome card and the step-by-step lessons |
