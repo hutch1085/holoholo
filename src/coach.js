@@ -97,7 +97,7 @@ const LESSONS = {
         say: { touch: 'Drag the open screen to look around', key: 'Drag the mouse to look around', pad: 'Use the right stick to look around' },
         sub: { touch: 'Pinch to zoom. Double-tap to snap the camera back behind you.', key: 'The mouse wheel zooms. C changes the camera view.', pad: 'RB changes the camera view.' },
         done: (C) => { const c = C.g.cam, c0 = C.cam0; return Math.abs(c.yo) > 0.8 || Math.abs(c.po - 0.12) > 0.35 || c.mode !== c0.mode || Math.abs(c.zoom - c0.zoom) > 0.2 || Math.abs((C.I.zoomMul || 1) - c0.zm) > 0.2; } },
-      { id: 'follow', pic: ICON.pin, skip: (C) => { const sp = C.M.storySpot; return !!C.M.active || !sp || !C.g.reachable(sp.pos[0], sp.pos[1]) || (C.mode === 'practice' && Math.hypot(sp.pos[0] - C.v.pos.x, sp.pos[1] - C.v.pos.z) > 1500); },
+      { id: 'follow', pic: ICON.pin, skip: (C) => { const sp = C.M.storySpot; return !!C.M.active || !sp || !C.g.storyOn || !C.g.reachable(sp.pos[0], sp.pos[1]) || (C.mode === 'practice' && Math.hypot(sp.pos[0] - C.v.pos.x, sp.pos[1] - C.v.pos.z) > 1500); },
         say: (C) => { const who = storyWho(C); return who ? `Ride to the pink beam — ${who} is there` : 'Follow the pink pin to the story'; },
         sub: 'The pink pin on the screen and the pink line on your minimap show the way.',
         done: (C) => !!C.M.nearSpot || !!C.M.active },
@@ -515,6 +515,8 @@ export function showWelcome(g, onClose) {
   // the one thing to do now: the job you're on, or whoever the pink beam leads to
   const A = M.active, ast = A && M.st, AL = ast && A.legs ? A.legs[Math.max(0, ast.leg)] : null;
   const goal = A ? `<div class="wfirst"><i>${ICON.flag}</i><div><b>Now: ${esc(A.title)}</b><span>${AL ? esc(g.ui.goalText(AL)) + ' — f' : 'F'}ollow the pin on the screen and the line on your minimap.</span></div></div>`
+    // free roam: nothing to chase — go anywhere; the story is there when you want it
+    : !g.storyOn ? `<div class="wfirst"><i>${ICON.pin}</i><div><b>Free roam: go anywhere</b><span>Ride, take a helicopter or a boat, and stop in any beam for a job. Tutu’s story waits in MENU › Missions.</span></div></div>`
     : !ch ? '' : `<div class="wfirst"><i>${ICON.pin}</i><div><b>${first ? `First: find ${esc(ch.name)} at the pink beam` : `Next in the story: ${esc(ch.name)}`}</b>`
     + `<span>${first && near ? 'Right here at the Carnival. ' : 'Follow the pink pin. '}Stop next to ${esc(short)} and ${talk}${first ? ' — Tutu needs a favor.' : '.'}</span></div></div>`;
   const chip = (k) => `<kbd${k === 'Yellow button' ? ' class="y"' : ''}>${esc(k)}</kbd>`;

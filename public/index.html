@@ -51,10 +51,26 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 #who label{display:block;font-weight:900;color:var(--sun2);font-size:16px;margin-bottom:6px}
 #who input{width:100%;box-sizing:border-box;font:800 17px/1.2 "M PLUS Rounded 1c",Nunito,system-ui,sans-serif;color:var(--ink);background:rgba(6,32,48,.55);border:2px solid rgba(255,244,226,.35);border-radius:14px;padding:11px 14px;outline:none;user-select:text;-webkit-user-select:text}
 #who input:focus{border-color:var(--sun)}#who input::placeholder{color:rgba(255,244,226,.45)}
+/* v75: how you want to play — Story and Free roam (solo), Co-op party and Ride with others (only where there's a
+   server). The last pick is lit, so carrying on is one tap on Play. */
+#modes{display:grid;gap:7px;width:100%;margin:-4px 0 2px}
+#modes .mh{font-weight:900;color:var(--sun2);font-size:15px;text-shadow:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}
+#modes .mg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#modes .mg button{display:grid;align-content:center;gap:2px;text-align:left;min-height:54px;padding:8px 12px;border-radius:14px;border:2px solid rgba(255,244,226,.26);background:rgba(6,32,48,.66);color:var(--ink);font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#modes .mg button[hidden]{display:none}
+#modes .mg button b{font-weight:900;font-size:15.5px;line-height:1.12}
+#modes .mg button span{font-size:12px;font-weight:700;color:var(--mute);line-height:1.2}
+#modes .mg button.on{border-color:var(--sun);background:rgba(120,52,18,.72);box-shadow:0 0 0 3px rgba(255,195,107,.28)}
+#modes .mg button.on span{color:#ffe2bd}
+#modes .mg button:focus-visible{outline:3px solid #fff4e2;outline-offset:2px}
+#coopRow{display:none;grid-template-columns:auto 1fr;gap:10px;align-items:center;text-align:left}#modes.coop #coopRow{display:grid}
+#coopIn{width:8.6em;box-sizing:border-box;font:900 16px/1.2 "M PLUS Rounded 1c",Nunito,system-ui,sans-serif;letter-spacing:1px;text-transform:uppercase;color:var(--ink);background:rgba(6,32,48,.62);border:2px solid rgba(255,244,226,.35);border-radius:12px;padding:9px 11px;outline:none;user-select:text;-webkit-user-select:text}
+#coopIn:focus{border-color:var(--sun)}#coopIn::placeholder{color:rgba(255,244,226,.45);letter-spacing:0;text-transform:none}
+#coopMsg{font-size:12px;font-weight:700;color:#fff4e2;line-height:1.3;text-shadow:0 1px 4px rgba(0,0,0,.8)}
 #whoMsg{font-size:12.5px;font-weight:700;color:var(--mute);margin-top:5px;text-shadow:0 1px 4px rgba(0,0,0,.7)}
 #who label{text-shadow:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}
 @media (max-width:480px){#dialog .nm{font-size:25px;line-height:1.05}#results .rt{font-size:30px}#mpanel .mtime{font-size:20px}#banner .bt{font-size:29px}}
-@media (max-height:520px){#title.ask .start{grid-template-columns:minmax(210px,300px) auto;align-items:end;column-gap:14px;row-gap:6px}#title.ask #bar,#title.ask #stage{grid-column:1/-1}#title.ask #who{margin:0}#who label{font-size:14px;margin-bottom:4px}#whoMsg{display:none}#who input{padding:8px 12px}#title.ask .brand h1{font-size:clamp(48px,19vh,96px)}}
+@media (max-height:520px){#who label{font-size:14px;margin-bottom:4px}#whoMsg{display:none}#who input{padding:8px 12px}}
 .feat{display:flex;flex-wrap:wrap;gap:8px}
 .feat span{font-size:13px;font-weight:800;padding:6px 11px;border-radius:999px;background:rgba(255,244,226,.1);border:1px solid var(--line)}
 .credit{font-size:13px;color:var(--mute);max-width:70ch}
@@ -558,6 +574,21 @@ body.touchdev.coachOn #mpanel .mradio{display:none!important}
 /* the quick-help card never taller than the screen */
 #help{max-height:calc(100% - 16px - var(--safe-t) - var(--safe-b));overflow:auto}
 .lnk{display:inline-block;min-height:34px;line-height:34px}
+/* v75, sideways on a phone: the name and the four modes on the left, Play (and the app tip) on the right. Last in the
+   sheet: the title's own rules above would otherwise win (they come later than the first ones) */
+@media (max-height:520px){
+#title .start,#title.ask .start{width:auto;grid-template-columns:minmax(270px,340px) minmax(0,260px);grid-template-areas:"bar bar" "stage stage" "who play" "modes play" "modes tip";column-gap:18px;row-gap:6px;align-items:center;margin-bottom:3vh}
+#title #bar{grid-area:bar}#title #stage{grid-area:stage}#title #who{grid-area:who;margin:0}#title #modes{grid-area:modes}#title #play{grid-area:play;min-width:0;width:100%;min-height:54px;font-size:26px}#title #apptip{grid-area:tip;align-self:start}#title .start~.credit{max-width:min(40vw,300px)}
+#title .brand h1,#title.ask .brand h1{font-size:clamp(44px,17vh,92px)}#title .brand{margin-top:4vh}
+#modes{margin:0;gap:5px}#modes .mh{display:none}#modes .mg{gap:6px}#modes .mg button{min-height:38px;padding:4px 10px;text-align:center;border-radius:12px}#modes .mg button b{font-size:14px;white-space:nowrap}#modes .mg button span{display:none}
+#coopRow{gap:8px}#coopIn{padding:6px 10px;font-size:15px;width:7.8em}#coopMsg{font-size:11px}#modes.coop~#apptip{display:none}}
+@media (max-height:380px){#title .brand{margin-top:0}#title .brand .eyebrow{display:none}#title .start,#title.ask .start{margin-bottom:0;row-gap:4px}#who label{font-size:12.5px;margin-bottom:2px}#who input{padding:6px 11px}#modes .mg button{min-height:34px}#title #play{min-height:48px;font-size:24px}#title .start~.credit{top:calc(6px + var(--safe-t));bottom:auto}}
+/* v75, short upright phones (SE, small Androids): the four modes fit two by two with Play and the app tip below */
+@media (orientation:portrait) and (max-height:760px){
+#title .brand{margin-top:2vh}#title .brand h1{font-size:clamp(56px,15vw,80px)}#title .start{gap:9px;margin-bottom:2vh}#whoMsg{display:none}#who{margin:0}
+#modes .mh{font-size:13.5px}#modes .mg{gap:6px}#modes .mg button{min-height:46px;padding:6px 10px;border-radius:12px}#modes .mg button b{font-size:14px}#modes .mg button span{font-size:11px}
+#modes .mg button b,#modes .mg button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#title #play{min-height:56px;font-size:27px}#title .start~.credit{top:calc(6px + var(--safe-t));bottom:auto}}
 </style>
 </head>
 <body>
@@ -666,6 +697,16 @@ body.touchdev.coachOn #mpanel .mradio{display:none!important}
       <div id="bar"><i></i></div>
       <div id="stage">Loading…</div>
       <div id="who"><label for="whoIn">What should Tutu call you?</label><input id="whoIn" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="go" placeholder="Your first name"><div id="whoMsg">Optional — it stays on this device.</div></div>
+      <div id="modes">
+        <div class="mh" id="modesH">How do you want to play?</div>
+        <div class="mg" role="radiogroup" aria-labelledby="modesH">
+          <button type="button" role="radio" aria-checked="true" class="on" data-mode="story"><b>Story</b><span>Tutu’s lei · just you</span></button>
+          <button type="button" role="radio" aria-checked="false" data-mode="free"><b>Free roam</b><span>Go anywhere · just you</span></button>
+          <button type="button" role="radio" aria-checked="false" data-mode="coop" hidden><b>Co-op party</b><span>Invite friends · up to 4</span></button>
+          <button type="button" role="radio" aria-checked="false" data-mode="open" hidden><b>Ride with others</b><span>Everyone online nearby</span></button>
+        </div>
+        <div id="coopRow"><input id="coopIn" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="Party code" aria-label="Party code"><span id="coopMsg">Got an invite? Type its code. Leave it empty to start your own party.</span></div>
+      </div>
       <button id="play" disabled>Loading…</button>
       <div id="apptip" hidden></div>
     </div>

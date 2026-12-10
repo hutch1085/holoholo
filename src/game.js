@@ -122,6 +122,16 @@ export class Game {
     this.cam.snap();
     this.mp = new MP(this);   // multiplayer, when there's a server to talk to (mp/mp.js); single-player otherwise
   }
+  // how you're playing — the title screen's choice, Settings › Game mode: Story or Free roam (both solo: no connection,
+  // nobody else in the world), a Co-op party (your party only), or Ride with others (everyone online nearby). One save
+  // for all four. Free roam is the story without Tutu calling or her pink pin; the story is still in MENU › Missions.
+  get mode() { const m = this.save.settings.mode; return m === 'free' || m === 'coop' || m === 'open' ? m : 'story'; }
+  get storyOn() { return this.mode !== 'free'; }
+  setMode(m, party) {
+    const got = this.mp ? this.mp.setMode(m, party) : (m === 'free' ? 'free' : 'story');   // (no server here: the solo modes only)
+    this.save.settings.mode = got; this.persist(); this.guide = null;
+    return got;
+  }
   applySettings() {
     const s = this.save.settings;
     this.world.setQuality(s.quality); if (this.world.shadows) this.world.shadows.setEnabled(s.shadows !== false); this.traffic.setQuality(s.quality); this.people.setQuality(s.quality); this.ambient2 && this.ambient2.setQuality(s.quality); this.birds && this.birds.setQuality(s.quality);
@@ -602,11 +612,11 @@ export class Game {
     }
     // free roam: a soft pink pin (and on the bike a GPS line) to wherever the story continues; Settings → Story guide hides it
     const M = this.missions, sp = M.storySpot; this.guide = null;
-    if (sp && !M.active && this.save.settings.guide !== false && this.reachable(sp.pos[0], sp.pos[1]) && Math.hypot(sp.pos[0] - v.pos.x, sp.pos[1] - v.pos.z) > 26) {   // (to where "Talk" comes up: it used to go at 60 m, leaving a new player at the Carnival with no distance and no line)
+    if (sp && !M.active && this.storyOn && this.save.settings.guide !== false && this.reachable(sp.pos[0], sp.pos[1]) && Math.hypot(sp.pos[0] - v.pos.x, sp.pos[1] - v.pos.z) > 26) {   // (to where "Talk" comes up: it used to go at 60 m, leaving a new player at the Carnival with no distance and no line)
       const ch = M.chars[sp.giver]; this.guide = { x: sp.pos[0], y: sp.y || 0, z: sp.pos[1], label: 'Story · ' + (ch ? ch.name : 'next chapter'), guide: true };
     }
     // a brand-new player hears from Tutu a few seconds after landing, so the first ride has somewhere to go
-    if (!this.save.intro && sp && !M.active && this.menu === 0 && (this.playT || 0) > 4 && !this.introFly && !this.helpPending && !document.querySelector('#help.on') && !(this.coach && this.coach.holdCall())) {   // (after the opening sweep and the first riding steps, not on top of them)
+    if (!this.save.intro && this.storyOn && sp && !M.active && this.menu === 0 && (this.playT || 0) > 4 && !this.introFly && !this.helpPending && !document.querySelector('#help.on') && !(this.coach && this.coach.holdCall())) {   // (after the opening sweep and the first riding steps, not on top of them)
       this.save.intro = true; this.persist();
       const ch = M.chars.s_tutu || M.chars[sp.giver];
       if (ch && !Object.keys(this.save.missions || {}).length && sp.missions[0] && sp.missions[0].chapter === 0)

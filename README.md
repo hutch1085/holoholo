@@ -12,7 +12,7 @@ Ride, sail and fly around the real Hawaiian Islands, free in your browser. No ac
 - **A motorcycle, a speedboat and a helicopter**, plus rides and upgrades to buy in the Garage
 - **43 Golden Honu** to find, **66 landmarks**, live Honolulu radio, day and night, island weather
 - **A world that is lived in**: traffic, people on the sidewalks, boats and helicopters, whales in season, spinner dolphins, honu, and birds (ʻiwa, white terns, mynahs, shearwaters, tropicbirds), all sculpted in code
-- **Multiplayer**: everyone nearby shows up in free roam; parties are invite only. No chat
+- **Four ways to play**, picked on the start screen: Story or Free roam on your own (nobody else sees you), a Co-op party (invite only, up to 4), or Ride with others (everyone online nearby). One save for all four. No chat
 - **Phones, keyboards and gamepads**. It installs as a Home Screen app
 
 ## Run it on your computer

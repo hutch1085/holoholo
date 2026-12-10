@@ -691,6 +691,12 @@ export class UI {
     if (name === 'friends') this.renderFriends();
     if (name === 'controls') renderHowTo(this.g, $('#tab-controls'));
   }
+  modeLine(m) {
+    return { story: 'Just you: Tutu’s story, with her calls and the pink pin. Nobody else sees you, and you don’t see them.',
+      free: 'Just you, with no story calls or pink pin — ride anywhere. Tutu’s story waits in Missions whenever you want it.',
+      coop: 'Only your party: up to 4 friends you invite and let in. Nobody else sees you.',
+      open: 'Everyone playing nearby sees you on the road, in the air and on their maps — and you see them.' }[m] || '';
+  }
   // ---------- multiplayer: the Friends tab (only when there's a server to play on) ----------
   mpReady() {
     if (document.querySelector('.tabs button[data-tab="friends"]')) return;
@@ -719,6 +725,18 @@ export class UI {
   // the parts that change while the tab is open (redrawn without touching what you're typing)
   renderFriendsLive() {
     const g = this.g, mp = g.mp, el = document.getElementById('mpLive'); if (!el || !mp) return;
+    // playing solo (Story, Free roam): nobody connected — the way into the two multiplayer modes
+    if (g.mode === 'story' || g.mode === 'free') {
+      el.innerHTML = `
+      <h3>Playing solo <small>${g.mode === 'free' ? 'free roam' : 'story'}</small></h3>
+      <p class="sum">Nobody else sees you, and you don’t see them. To play with others:</p>
+      <div class="set"><span>Friends you invite · up to 4</span><button class="btn pri" id="mpToCoop">Co-op party</button></div>
+      <div class="set"><span>Everyone online nearby</span><button class="btn" id="mpToOpen">Ride with others</button></div>
+      <p class="sum">Your story, cash and rides come with you either way. Change back any time in Settings › Game mode.</p>`;
+      el.querySelector('#mpToCoop').onclick = () => { g.audio.click(); g.setMode('coop'); this.renderFriendsLive(); };
+      el.querySelector('#mpToOpen').onclick = () => { g.audio.click(); g.setMode('open'); this.toast('Riding with everyone online nearby'); this.renderFriendsLive(); };
+      return;
+    }
     const P = mp.party, L = P ? mp.partyMembers() : [], n = mp.peers.size;
     const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`, title = (id) => { const m = g.missions.byId.get(id); return m ? m.title : ''; };
     const status = (q) => q.m ? `${esc(title(q.m))}${q.ph === 'won' ? ' · done in ' + fmt(q.t) : q.ph === 'lost' ? ' · didn’t make it' : ' · on it'}` : 'exploring';
@@ -746,8 +764,9 @@ export class UI {
         <div class="set"><span>New party</span><button class="btn pri" id="mpNew">Start a party</button></div>
         <div class="set"><span>Join with a code</span><div class="seg"><input id="mpCode" maxlength="9" placeholder="ABCD-1234" autocomplete="off" spellcheck="false" style="${inp}"><button id="mpJoin">Join</button></div></div>`;
     el.innerHTML = `
-      <h3>Around you <small id="mpCount">${n ? n + ' online nearby' : 'nobody nearby yet'}</small></h3>
-      <p class="sum">Free roam is open: everyone playing within a few miles shows up on the road, in the air and on your maps. There’s no chat — just ride together. Other players only get your nickname, your color and where you are in the game, and nothing is saved.</p>
+      ${g.mode === 'coop' ? `<h3>Co-op <small>your party only</small></h3>
+      <p class="sum">Only your party sees you, and you see only them — nobody else online. To ride with everyone nearby, pick Ride with others in Settings › Game mode.</p>` : `<h3>Around you <small id="mpCount">${n ? n + ' online nearby' : 'nobody nearby yet'}</small></h3>
+      <p class="sum">Riding with others: everyone playing within a few miles shows up on the road, in the air and on your maps. There’s no chat — just ride together. Other players only get your nickname, your color and where you are in the game, and nothing is saved.</p>`}
       <h3>Party <small>invite only · up to 4</small></h3>${party}`;
     const codeEl = el.querySelector('#mpCode'); if (codeEl) codeEl.value = typed;
     const on = (id, f) => { const b = el.querySelector(id); if (b) b.onclick = f; };
@@ -948,7 +967,12 @@ export class UI {
   }
   renderSettings() {
     const g = this.g, s = g.save.settings;
+    // how you're playing (v75): the title screen's four, changed here without restarting (the multiplayer two only where
+    // there's a server)
+    const multi = !!(g.mp && g.mp.avail), MODE = [['story', 'Story'], ['free', 'Free roam'], ...(multi ? [['coop', 'Co-op party'], ['open', 'Ride with others']] : [])];
     $('#tab-settings').innerHTML = this.yourGame() + `
+      <label class="set"><span>Game mode</span><select id="sMode">${MODE.map(([v, n]) => `<option value="${v}" ${g.mode === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <p class="sum" id="sModeMsg">${this.modeLine(g.mode)}</p>
       <div class="set"><span>Your name</span><div class="seg"><input id="sName" maxlength="14" value="${esc(s.name || '')}" placeholder="What Tutu calls you" autocomplete="off" autocapitalize="words" spellcheck="false" style="min-width:0;width:10em;padding:9px 12px;border-radius:12px;border:0;font:inherit;font-weight:900;font-size:16px;background:rgba(255,255,255,.12);color:inherit"><button id="sNameSave">Save</button></div></div>
       <p class="sum" id="sNameMsg">The family calls you by it in the story. It stays on this device — other players only ever see your multiplayer nickname.</p>
       <label class="set"><span>Graphics</span><select id="sQ">${['Low (phones)', 'Medium', 'High', 'Ultra'].map((n, i) => `<option value="${i}" ${s.quality === i ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
@@ -987,6 +1011,12 @@ export class UI {
     on('#sF', 'change', e => { s.fps = e.target.checked; g.applySettings(); g.persist(); });
     on('#sTL', 'change', e => { s.timelapse = e.target.checked; g.persist(); });
     on('#sGd', 'change', e => { s.guide = e.target.checked; g.guide = null; g.persist(); });
+    on('#sMode', 'change', e => {
+      const was = g.mode, got = g.setMode(e.target.value); e.target.value = got; $('#sModeMsg').textContent = this.modeLine(got);
+      if (got === was) return;
+      this.toast({ story: 'Story — just you', free: 'Free roam — just you, no story calls', coop: 'Co-op party — start one or join with a code', open: 'Riding with everyone online nearby' }[got]);
+      if (got === 'coop' && g.mp && !g.mp.party) this.tab('friends');   // (co-op needs a party: start one or knock on one there)
+    });
     on('#sCo', 'change', e => { s.coach = e.target.checked; if (!s.coach && g.coach && g.coach.mode === 'auto') g.coach.stop('off'); g.persist(); });
     on('#sPin', 'change', e => { s.objPin = e.target.checked; g.persist(); });
     on('#sW', 'change', e => { s.weather = e.target.value; g.persist(); });

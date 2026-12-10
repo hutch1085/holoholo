@@ -9,6 +9,9 @@
 // mission, the others start it beside them, and everyone sees how the others did. Party members are on the maps at
 // any distance, and the party keeps the host's time of day.
 // Without a server to talk to, the game is single-player, unchanged.
+// Modes (picked on the title screen, changed in Settings): "story" and "free" are solo — no connection at all, nobody
+// sees you and you see nobody; "coop" is your party only (no strangers); "open" is free roam with everyone nearby, and
+// a party too if you start one.
 // Local testing: ?mpmock=1 (mock.js) makes every tab of this browser a player; ?relay=ws://localhost:8787/ws a local server.
 import * as THREE from 'three';
 import { makeBike, makeHeli, makeBoat } from '../vehicles/models.js';
@@ -32,6 +35,7 @@ const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(
 export class MP {
   constructor(g) {
     this.g = g; this.on = false; this.lobby = null; this.user = null; this.myId = null;
+    this.avail = false; this.factory = null; this.mode = 'story'; this.invite = null; this.recent = null;   // (on: connected, in a multiplayer mode)
     this.cells = new Map();     // room name → { room, offs, want }
     this.own = null;            // the cell room we send in
     this.peers = new Map();     // peer label → what we know of them
@@ -44,33 +48,67 @@ export class MP {
     this.color = PALETTE[Math.floor(Math.random() * PALETTE.length)];
     this.start();
   }
+  // whether there's anywhere to play with others; nothing connects until a multiplayer mode is picked (connect)
   async start() {
-    let room = null;
+    let make = null;
     try {
       const q = new URLSearchParams(location.search), local = (u) => { try { const h = new URL(u).hostname; return h === 'localhost' || h === '127.0.0.1'; } catch (e) { return false; } };
       const relay = (q.get('relay') && local(q.get('relay')) ? q.get('relay') : null) || (typeof window.HOLO_RELAY === 'string' ? window.HOLO_RELAY : null);
-      if (q.get('mpmock') === '1') room = mockRoom();
-      else if (relay) room = relayRoom(relay);
-      else if (window.claude && typeof window.claude.use === 'function') { room = await window.claude.use('room'); this.hz = 8; }
-    } catch (e) { room = null; }
-    if (!room) return;   // single-player: nothing else in the game changes
-    this.lobby = room; this.on = true;
+      if (q.get('mpmock') === '1') make = () => mockRoom();
+      else if (relay) make = () => relayRoom(relay);   // (the WebSocket opens only then)
+      else if (window.claude && typeof window.claude.use === 'function') { const room = await window.claude.use('room'); if (room) { make = () => room; this.hz = 8; } }
+    } catch (e) { make = null; }
+    if (!make) return;   // single-player: nothing else in the game changes
+    this.factory = make; this.avail = true;
     // a phone locked or the tab put away: stop showing where you were (others would see you frozen on the road)
     addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') { if (this.own) this.own.presence({ x: null, y: null, z: null, r: null, k: null, s: null, c: null, n: null, m: null }).catch(() => {}); this.last = ''; }
       else this.sendT = 0;
     });
+    // the title screen offers the multiplayer modes once this is known (and the menu gets its Friends tab)
+    this.g.ui.mpReady && this.g.ui.mpReady(this);
+    try { this.g.onMpAvail && this.g.onMpAvail(); } catch (e) { }
     try { this.user = this.hz === 8 && window.claude && typeof window.claude.use === 'function' ? await window.claude.use('user') : null; } catch (e) { this.user = null; }
     if (this.user) { try { const me = await this.user.me(); if (me) { this.myId = me.id || null; if (colour(me.color) !== '#ffffff') this.color = me.color; } } catch (e) { /* names are optional */ } }
-    this.g.ui.mpReady && this.g.ui.mpReady(this);
     // an invite link (…?party=K7MXQ2RD): knock on that party's door (and take the code out of the address bar, so a
     // reload or a shared screenshot doesn't carry it on)
     let inv = null;
     try { const u = new URL(location.href), c = (u.searchParams.get('party') || '').toLowerCase().replace(/[^a-z0-9]/g, ''); if (u.searchParams.has('party')) { u.searchParams.delete('party'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); } if (c.length === 8) inv = c; } catch (e) { inv = null; }
-    // (both wait for the game to be under way: knocking from the title screen, mid-load, timed out on slow phones)
-    if (inv) { this.pending = { code: inv, silent: false }; return; }
-    // back into the party you were in before a reload (a new version of the game reloads everyone)
-    const P = this.g.save.mpParty; if (P && P.code && Date.now() - (P.at || 0) < 30 * 60e3) this.pending = { code: P.code, silent: true };
+    // (the title screen picks Co-op party with the code filled in; the knock waits for the game to be under way:
+    // knocking from the title screen, mid-load, timed out on slow phones)
+    this.invite = inv;
+    // the party you were in before a reload (a new version of the game reloads everyone): the title offers it again
+    const P = this.g.save.mpParty; this.recent = P && P.code && Date.now() - (P.at || 0) < 30 * 60e3 ? P.code : null;
+    this.lastMode = this.g.save.settings.mode || 'story';   // (Ride with others goes back into that party only if that's how you were playing)
+    try { this.g.onMpAvail && this.g.onMpAvail(); } catch (e) { }
+  }
+  connect() {
+    if (!this.avail) return false;
+    if (!this.lobby) { try { this.lobby = this.factory(); } catch (e) { this.lobby = null; } }
+    this.on = !!this.lobby; return this.on;
+  }
+  // a mode picked (party: { code, mine } to start or knock on once under way)
+  setMode(m, party) {
+    const multi = m === 'coop' || m === 'open';
+    this.mode = multi && !this.avail ? 'story' : m;
+    if (multi && !this.connect()) this.mode = 'story';
+    if (this.mode !== 'open') this.leaveCells();
+    if (this.mode === 'story' || this.mode === 'free') {
+      this.pending = null;
+      if (this.party) this.leaveParty(true);
+      this.on = false; this.peers.clear(); this.render(0);   // (the ghosts go out of sight, then away)
+    }
+    if (this.on && party && party.code) this.pending = { code: party.code, silent: !!party.silent, mine: !!party.mine };
+    this.partyT = 0; this.sendT = 0;
+    this.g.ui.mpRefresh && this.g.ui.mpRefresh();
+    return this.mode;
+  }
+  // out of the free-roam rooms (solo, or co-op: strangers stop seeing you and you them)
+  leaveCells() {
+    for (const c of this.cells.values()) { for (const f of c.offs) f(); if (c.room) c.room.leave().catch(() => {}); }
+    this.cells.clear(); this.own = null; this.ownName = null; this.last = '';
+    const party = new Set((this.party && this.party.members || []).map((q) => q.peer));
+    for (const id of [...this.peers.keys()]) if (!party.has(id)) this.peers.delete(id);
   }
   // ---------------- free roam ----------------
   // the cell you're in and the three nearest your corner of it: anyone within ~3 km is in one of them
@@ -130,7 +168,7 @@ export class MP {
     P.offs.push(room.onPeers(() => { this.partyDirty = true; }, (e) => { if (this.party === P) this.dropParty(e && e.code === 'party_closed' ? 'The party ended — the host left' : 'Lost the party'); }));
     room.presence({ j, ...this.partyState() }).catch(() => {});
     this.g.save.mpParty = { code, at: Date.now() }; this.g.persist();
-    if (!silent) this.g.ui.toast(mine ? 'Party started — send your friends the invite' : 'Knocking… the host has to let you in');
+    if (!silent) this.g.ui.toast(mine ? 'Party started — send the invite from MENU › Friends' : 'Knocking… the host has to let you in');
     this.partyDirty = true; this.g.ui.mpRefresh && this.g.ui.mpRefresh();
     return true;
   }
@@ -146,8 +184,8 @@ export class MP {
   partyState() {
     const v = this.g.player, M = this.g.missions, me = this.mission || {}, P = this.party, s = { dk: this.key(), c: this.color, n: this.nick };
     // waiting at the door: only your name goes out (the website's server strips the rest too)
-    if (P && !P.inside && !P.iHost) return { ...s, x: null, z: null, k: null, h: null, m: null, ms: null, ph: null, t: null, md: null, inm: null, hs: null, ok: null, no: null };
-    Object.assign(s, { x: r1(v.pos.x), z: r1(v.pos.z), k: KIND[v.kind] || 'b', h: r2(this.g.world.sky.hour), m: me.id || '', ms: me.ms || 0, ph: me.ph || '', t: me.t || 0, md: me.md || '', inm: M.active ? 1 : 0 });
+    if (P && !P.inside && !P.iHost) return { ...s, x: null, y: null, z: null, r: null, s: null, k: null, h: null, m: null, ms: null, ph: null, t: null, md: null, inm: null, hs: null, ok: null, no: null };
+    Object.assign(s, { x: r1(v.pos.x), y: r1(v.pos.y), z: r1(v.pos.z), r: r2(v.yaw), s: r1(Math.max(0, v.kmh() / 3.6)), k: KIND[v.kind] || 'b', h: r2(this.g.world.sky.hour), m: me.id || '', ms: me.ms || 0, ph: me.ph || '', t: me.t || 0, md: me.md || '', inm: M.active ? 1 : 0 });
     if (P && P.iHost) {
       // the door: members here now first, then the ones just let in, then any who dropped out (a reload brings them
       // straight back) — three at most besides the host
@@ -208,7 +246,7 @@ export class MP {
     const P = this.party; if (!P) return;
     const now = performance.now();
     if (this.partyDirty) { this.partyDirty = false; this.scanParty(); if (this.party !== P) return; this.g.ui.mpRefresh && this.g.ui.mpRefresh(); }
-    if (now >= this.partyT) { this.partyT = now + 1000 / PARTY_HZ; P.room.presence(this.partyState()).catch(() => {}); }
+    if (now >= this.partyT) { this.partyT = now + 1000 / (this.mode === 'coop' && P.inside ? this.hz : PARTY_HZ); P.room.presence(this.partyState()).catch(() => {}); }   // (in co-op the party room is how you see each other: as often as the open rooms)
     // at the door too long: nobody answered
     if (!P.inside && !P.iHost && now - P.t0 > 90e3) { this.dropParty('No answer from the host — try the invite again later'); return; }
     // someone knocking: ask the host, once each
@@ -270,10 +308,16 @@ export class MP {
   }
   // everyone we can hear in the cell rooms, freshest presence per player
   collect() {
-    const seen = new Map(), t = performance.now();
-    for (const c of this.cells.values()) {
-      if (!c.room) continue;
-      for (const p of c.room.peers()) {
+    const seen = new Map(), t = performance.now(), P = this.party;
+    const rooms = [...this.cells.values()].map((c) => c.room);
+    // the party room: members let in, with a full position (y), drawn like everyone else (in co-op, the only ones)
+    const mem = P && P.inside ? new Set(P.members.filter((q) => !q.me).map((q) => q.peer)) : null;
+    if (mem && mem.size) rooms.push(P.room);
+    for (const room of rooms) {
+      if (!room) continue;
+      const party = room === (P && P.room);
+      for (const p of room.peers()) {
+        if (party && (!mem.has(p.peer) || !p.presence || typeof p.presence.y !== 'number')) continue;
         if (p.kind !== 'viewer' || (p.isMe && p.sameTab)) continue;
         const s = p.presence; if (!s || typeof s.x !== 'number') continue;
         const o = seen.get(p.peer); if (o && o.updatedAt >= p.updatedAt) continue;
@@ -352,7 +396,7 @@ export class MP {
       const [a, b] = tx(q.x, q.z); ctx.beginPath(); ctx.arc(a, b, 3.6, 0, 7); ctx.fillStyle = q.c; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = '#05202e'; ctx.stroke();
     }
     for (const p of party) if (!p.me) { const q = this.peers.get(p.peer); dot(q ? q.x : p.x, q ? q.z : p.z, p.c, 5, true); }
-    const n = this.peers.size; if (!n) return;
+    const n = this.peers.size; if (!n || this.mode !== 'open') return;   // (co-op: only your party, shown on the rim)
     ctx.font = '900 11px "M PLUS Rounded 1c", Nunito, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const label = `${n} online`; const w = ctx.measureText(label).width + 12;
     ctx.fillStyle = 'rgba(6,30,44,.8)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(S / 2 - w / 2, S - 26, w, 16, 8); else ctx.rect(S / 2 - w / 2, S - 26, w, 16); ctx.fill(); ctx.fillStyle = '#bff5c9'; ctx.fillText(label, S / 2, S - 18);
@@ -383,9 +427,9 @@ export class MP {
   update(dt) {
     if (!this.on || this.g.titleOn) return;
     const v = this.g.player; if (!v) return;
-    if (this.pending && this.g.menu <= 0) { const q = this.pending; this.pending = null; this.joinParty(q.code, q.silent); }
+    if (this.pending && this.g.menu <= 0) { const q = this.pending; this.pending = null; this.joinParty(q.code, q.silent, q.mine); }
     const now = performance.now();
-    if (now >= this.cellT) { this.cellT = now + 1500; this.pickCells(v.pos.x, v.pos.z); }
+    if (now >= this.cellT && this.mode === 'open') { this.cellT = now + 1500; this.pickCells(v.pos.x, v.pos.z); }
     if (now >= this.sendT && this.own) {
       this.sendT = now + 1000 / this.hz;
       const s = this.state(), key = JSON.stringify(s);

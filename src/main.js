@@ -58,6 +58,44 @@ for (const ev of ['resize', 'orientationchange', 'pageshow']) addEventListener(e
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(fitStandalone, 150); });   // (back from the app switcher)
 if (typeof ResizeObserver === 'function') new ResizeObserver(() => resize()).observe(canvas);
 fitStandalone(); setTimeout(fitStandalone, 600);
+// How you want to play (v75), on the title screen: Story and Free roam (just you), Co-op party and Ride with others (only
+// where there's a server: the game's own website). The last pick is lit, so carrying on is one tap on Play; an invite
+// link picks Co-op party with its code filled in. One save for all four (game.setMode).
+let pick = 'story', pickSet = false;
+const mpLikely = typeof window.HOLO_RELAY === 'string' || /[?&](mpmock=1|relay=)/.test(location.search);   // (the website says so before anything loads: no tiles popping in)
+const showCode = (c) => String(c || '').toUpperCase().replace(/^(.{4})(.{4})$/, '$1-$2');
+const codeOf = () => $('#coopIn').value.toLowerCase().replace(/[^a-z0-9]/g, '');
+function multiOK() { return !!(game && game.mp && game.mp.avail) || (!ready && mpLikely); }
+function showModes() {
+  const multi = multiOK();
+  if ((pick === 'coop' || pick === 'open') && !multi) pick = 'story';
+  for (const b of document.querySelectorAll('#modes [data-mode]')) {
+    const m = b.dataset.mode, on = m === pick; if (m === 'coop' || m === 'open') b.hidden = !multi;
+    b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1;
+  }
+  $('#modes').classList.toggle('coop', pick === 'coop');
+  playLabel();
+}
+function playLabel() {
+  if (!ready || !game) return;
+  $('#play').textContent = pick === 'coop' ? (codeOf() ? 'Join party' : 'Start a party') : game.save.last ? 'Continue' : 'Play';
+}
+function setPick(m) { pick = m; pickSet = true; showModes(); }
+// the party code: from an invite link, or the party you were in before a reload
+function fillParty() {
+  const mp = game && game.mp; if (!mp) return;
+  const inp = $('#coopIn'), msg = $('#coopMsg');
+  if (mp.invite && !fillParty.inv) { fillParty.inv = true; pick = 'coop'; inp.value = showCode(mp.invite); msg.textContent = 'From your invite link — press Join and the host lets you in.'; }
+  else if (!inp.value && mp.recent && pick === 'coop') { inp.value = showCode(mp.recent); msg.textContent = 'Your party from before. Clear the code to start a new one.'; }
+}
+for (const b of document.querySelectorAll('#modes [data-mode]')) b.addEventListener('click', () => { setPick(b.dataset.mode); fillParty(); if (b.dataset.mode === 'coop' && !touchActive) $('#coopIn').focus(); });
+// arrow keys move round the four (a radio group)
+$('#modes .mg').addEventListener('keydown', (e) => {
+  const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return;
+  const L = [...document.querySelectorAll('#modes [data-mode]')].filter((b) => !b.hidden), i = L.findIndex((b) => b.dataset.mode === pick), n = L[(i + d + L.length) % L.length];
+  e.preventDefault(); setPick(n.dataset.mode); fillParty(); n.focus();
+});
+$('#coopIn').addEventListener('input', () => { $('#coopMsg').textContent = codeOf() ? 'Press Join — the host lets you in.' : 'Got an invite? Type its code. Leave it empty to start your own party.'; playLabel(); });
 let titleT = 0, titleSpot = null, titleAcc = 0, titleR = 2600;
 function titleCam(dt) {
   titleT += dt;
@@ -90,6 +128,9 @@ async function boot() {
     resize();
     game = new Game(world, audio, input);
     window.__game = game;
+    { const m = game.save.settings.mode; if (!pickSet && (m === 'free' || m === 'coop' || m === 'open')) pick = m; }
+    game.onMpAvail = () => { fillParty(); showModes(); };
+    showModes();
     if (game.radio < RADIO_OFF && game.save.settings.musicStyle !== 'band') prefetchRadio(STATIONS[game.radio].prog);
     world.setQuality(game.save.settings.quality);
     const L = game.save.last;
@@ -129,7 +170,7 @@ async function boot() {
     const nm = game.save.settings.name;
     stage(nm ? `E komo mai, ${nm}! Ready to holoholo.` : game.save.last ? 'Welcome back! Ready to holoholo.' : 'Ready. E komo mai!');
     $('#bar').classList.add('done');
-    const play = $('#play'); play.disabled = false; play.textContent = game.save.last ? 'Continue' : 'Play';
+    const play = $('#play'); play.disabled = false; fillParty(); showModes();   // (Play's words follow the mode: playLabel)
     // iPhone and iPad, in Safari: add the game to the Home Screen before playing. The app keeps its own save, apart from
     // Safari's (and Safari clears a site's save after 7 days away), so the best time is before there's any progress to move
     { const E = appEnv(), tip = $('#apptip');
@@ -174,6 +215,15 @@ function startGame() {
     if (raw.trim() && !n) { $('#whoMsg').textContent = 'That name can’t be used — try another.'; $('#whoIn').focus(); return; }
     if (n) { game.save.settings.name = n; game.persist(); }
   }
+  // the mode: Co-op takes a whole code (knock on that party) or none (start one); Ride with others goes back into the
+  // party you were in before a reload, if that's how you were playing
+  let party = null; const mp = game.mp;
+  if (pick === 'coop') {
+    const c = codeOf();
+    if (c && c.length !== 8) { $('#coopMsg').textContent = 'Party codes are 8 letters and numbers, like ABCD-1234.'; $('#coopIn').focus(); return; }
+    party = c ? { code: c } : { code: mp.newCode(), mine: true };
+  } else if (pick === 'open' && mp && mp.recent && mp.lastMode === 'open') party = { code: mp.recent, silent: true };
+  game.setMode(pick, party);
   audio.init();
   // ask the browser to keep the save for good, not just until it needs the space (Chrome and Safari decide quietly;
   // Firefox would ask with a pop-up of its own, so not there — it doesn't clear saves by itself anyway)
@@ -207,12 +257,18 @@ function startGame() {
   const ch0 = game.missions.nextChapter();
   // (a first session hears this from Tutu's call instead)
   // a story chapter cut short last time (the page closed on a phone, a crash, a reload): offer to carry on from the last stop
-  { const C = game.save.ckpt, cm = C && game.missions.byId.get(C.id);
+  { const C = game.save.ckpt, cm = C && game.storyOn && game.missions.byId.get(C.id);   // (not in free roam)
     if (cm && game.missions.checkpointFor(cm)) setTimeout(() => { if (game.missions.active || game.menu > 0 || game.titleOn) return; game.ui.resumeOffer(cm, cm.legs[C.leg], C.leg, () => game.missions.start(cm)); }, game.newcomer ? 9000 : 2500); }
-  if (ch0 && ch0.chapter === 0 && game.save.intro && !game.save.storyHint) { game.save.storyHint = true; game.persist(); setTimeout(() => game.ui.toast('Cousin Kekoa is at the Punahou Carnival malasada booth — follow the pink beam ★ to start the story'), 6000); }
+  if (ch0 && ch0.chapter === 0 && game.save.intro && !game.save.storyHint && game.storyOn) { game.save.storyHint = true; game.persist(); setTimeout(() => game.ui.toast('Cousin Kekoa is at the Punahou Carnival malasada booth — follow the pink beam ★ to start the story'), 6000); }
 }
 $('#play').addEventListener('click', startGame);
-addEventListener('keydown', e => { if (e.target && e.target.id === 'whoIn' && e.code !== 'Enter') return; if (game && game.titleOn && (e.code === 'Enter' || e.code === 'Space')) startGame(); });
+addEventListener('keydown', e => {
+  if (e.target && (e.target.id === 'whoIn' || e.target.id === 'coopIn') && e.code !== 'Enter') return;
+  // on a mode: Space picks it (the button's own click), Enter picks it and plays
+  const mb = e.target && e.target.closest && e.target.closest('#modes [data-mode]');
+  if (mb) { if (e.code !== 'Enter') return; e.preventDefault(); setPick(mb.dataset.mode); fillParty(); }
+  if (game && game.titleOn && (e.code === 'Enter' || e.code === 'Space')) startGame();
+});
 $('#help').addEventListener('click', () => $('#help').classList.remove('on'));
 // closing the tab or the browser: save on the way out too (on some phones the page is gone before "hidden" arrives)
 addEventListener('pagehide', () => { if (game && !game.titleOn) game.persist(); });
