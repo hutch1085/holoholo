@@ -403,15 +403,17 @@ export class UI {
     // or its buttons on a phone (playtest, v71: on the boat leg the marker covered the call). It comes back when the card goes.
     const cardUp = ['#sight.on', '#coach.on', '#banner.on', '#dialog.on', '#results.on'].some(q => { const e = document.querySelector(q); return e && e.offsetParent !== null; });
     if (!o || g.save.settings.objPin === false || g.menu > 0 || cardUp || Math.hypot(ot0.x - g.player.pos.x, ot0.z - g.player.pos.z) < 40) { el.style.display = 'none'; return; }
-    // a far stop's pin floats higher (up to 28 m over it): at 6 m it sat on the vanishing point of the road ahead — right where
-    // you look for the next turn and the traffic (playtest). Near it fades back: the stop's own beam and ring take over
+    // The marker stands on a stem above the stop, 44 px up on the screen (less near the top), so that straight ahead — where
+    // the stop sits on the road's vanishing point — the road stays clear: a raise of 28 m in the world was a few pixels at
+    // a mile, and the disc and label covered the road (playtest, v73). Near the stop it fades back: the beam and ring take over.
     const dd = Math.hypot(ot0.x - g.player.pos.x, ot0.z - g.player.pos.z);
-    const cam = g.world.camera, p = new THREE.Vector3(o.x, (o.y || 0) + 6 + Math.min(22, Math.max(0, dd - 100) / 14), o.z).project(cam);
+    const cam = g.world.camera, p = new THREE.Vector3(o.x, (o.y || 0) + 2, o.z).project(cam);
     const U = cam.userData, W = U.vw || innerWidth, H = U.vh || innerHeight;   // (the view's size, kept by world.resize)
     let x = (p.x * 0.5 + 0.5) * W, y = (-p.y * 0.5 + 0.5) * H; const behind = p.z > 1;
     if (behind) { x = W - x; y = H - y; }
     // on touch screens the bottom ~230 px are thumb controls: keep an edge marker above them
     const m = 60, mb = Math.min(230, H * 0.3), off = behind || x < m || x > W - m || y < m || y > H - mb;   // (the bottom band: thumb controls on a phone, the minimap and speed on a computer)
+    const y0 = y; if (!off) y = Math.max(Math.min(y, m), y - 44);   // (the stop on the screen; the marker held up above it)
     if (off) { const cx = W / 2, cy = (H - mb + m) / 2; let dx = x - cx, dy = y - cy; if (behind && Math.abs(dy) < 1) dy = 1; const s = Math.min((W / 2 - m) / Math.abs(dx || 1e-6), ((H - mb - m) / 2) / Math.abs(dy || 1e-6)); x = cx + dx * s; y = cy + dy * s; el.style.setProperty('--a', Math.atan2(dy, dx) + 'rad'); }
     // nor on the HUD: the minimap, the speed readout, the job panel and the buttons (the pin and its label sat on the
     // minimap and the speedometer whenever the target was low in the corners). Their boxes re-read twice a second.
@@ -421,14 +423,16 @@ export class UI {
       for (const sel of ['#mini', '#speedo', '#mpanel', '#top', '#gps', '#tStick', '#tAct', '#tBoost', '#tRadio', '#coach.on']) { const e2 = document.querySelector(sel); if (!e2 || e2.offsetParent === null) continue; const r = e2.getBoundingClientRect(); if (r.width > 4 && r.height > 4) this.pinBoxes.push(r); }   // (the stick and the buttons: held sideways, the pin sat on RADIO; and the lesson card: the label ran under it)
     }
     // the label counts too (it runs ~150 px to the right of the pin, to the left near the right edge): it lay across the mission panel
-    const fl0 = x > W - 150, lx0 = fl0 ? 150 : 18, lx1 = fl0 ? 18 : 150;
-    for (let pass = 0; pass < 3; pass++) for (const r of this.pinBoxes || []) if (x > r.left - lx1 && x < r.right + lx0 && y > r.top - 24 && y < r.bottom + 24) y = r.top > H / 2 ? r.top - 28 : r.bottom + 28;   // (more than once: stepping off the minimap can land on the place name above it)
+    const fl0 = x > W - 150, lx0 = fl0 ? 130 : 12, lx1 = fl0 ? 12 : 130;
+    let pushed = false;
+    for (let pass = 0; pass < 3; pass++) for (const r of this.pinBoxes || []) if (x > r.left - lx1 && x < r.right + lx0 && y > r.top - 18 && y < r.bottom + 18) { y = r.top > H / 2 ? r.top - 20 : r.bottom + 20; pushed = true; }   // (more than once: stepping off the minimap can land on the place name above it)
     // never under the call / sight card: on a phone Tutu's first call sat right on top of the pink marker it asks you to follow
     const sg = this.sightEl || (this.sightEl = document.getElementById('sight'));
     if (sg && sg.classList.contains('on')) {
       const r = sg.getBoundingClientRect();
-      if (r.height && x > r.left - 40 && x < r.right + 40 && y > r.top - 26 && y < r.bottom + 26) y = r.bottom + 34 < H - m ? r.bottom + 34 : Math.max(m, r.top - 34);
+      if (r.height && x > r.left - 40 && x < r.right + 40 && y > r.top - 26 && y < r.bottom + 26) { y = r.bottom + 34 < H - m ? r.bottom + 34 : Math.max(m, r.top - 34); pushed = true; }
     }
+    const stem = !off && !pushed && y0 - y > 12 ? y0 - y - 7 : 0; el.style.setProperty('--stem', stem + 'px'); el.classList.toggle('nostem', !stem);   // (moved off the stop to clear the HUD or a card: no stem across it)
     el.classList.toggle('off', off); el.classList.toggle('guide', !!o.guide); el.classList.toggle('flip', x > W - 150);   // near the right edge the label goes on the left, or it is cut off
     el.style.opacity = !off && dd < 220 ? (0.5 + 0.5 * Math.max(0, (dd - 60) / 160)).toFixed(2) : '';
     const ot = o.to || o, d = Math.hypot(ot.x - g.player.pos.x, ot.z - g.player.pos.z);
