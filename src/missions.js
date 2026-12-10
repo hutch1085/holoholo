@@ -34,15 +34,16 @@ function beamMat(color) {
     uniforms: { uC: { value: new THREE.Color(color) }, uT: { value: 0 }, uA: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: `#include <common>
       #include <logdepthbuf_pars_vertex>
-      varying float vY; varying vec3 vWP; void main(){ vY = uv.y; vWP = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0);
+      varying float vY; varying float vH; varying vec3 vWP; void main(){ vY = uv.y; vH = position.y * length(modelMatrix[1].xyz); vWP = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0);
       #include <logdepthbuf_vertex>
       }`,
     fragmentShader: `#include <common>
       #include <logdepthbuf_pars_fragment>
-      uniform vec3 uC; uniform float uT; uniform float uA; varying float vY; varying vec3 vWP; void main(){
+      uniform vec3 uC; uniform float uT; uniform float uA; varying float vY; varying float vH; varying vec3 vWP; void main(){
       #include <logdepthbuf_fragment>
       // fade out up close: standing in a beam (arriving at a storyteller) used to tint the whole screen pink
-      float a = (1.0 - vY) * (0.55 + 0.25 * sin(uT * 3.0 - vY * 20.0)) * uA * smoothstep(9.0, 36.0, distance(vWP, cameraPosition)); gl_FragColor = vec4(uC * a, a); }`,
+      // and the bottom 10 m fades in: a stop's beam on the road ahead was a wall of yellow over the road, cars and kerb (playtest)
+      float a = (1.0 - vY) * (0.55 + 0.25 * sin(uT * 3.0 - vY * 20.0)) * uA * smoothstep(9.0, 36.0, distance(vWP, cameraPosition)) * smoothstep(0.5, 10.0, vH); gl_FragColor = vec4(uC * a, a); }`,
   });
 }
 export class Markers {
@@ -53,10 +54,19 @@ export class Markers {
     this.mats = {}; this.items = [];
   }
   mat(c) { if (!this.mats[c]) { this.mats[c] = beamMat(c); this.mats[c].userData.shared = true; } return this.mats[c]; }
-  beam(color, r = 3, h = 500) { const m = new THREE.Mesh(this.beamGeo, this.mat(color)); m.scale.set(r, h, r); m.frustumCulled = false; m.renderOrder = 6; this.group.add(m); return m; }
-  ring(color, R) { const m = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false })); m.scale.setScalar(R); m.renderOrder = 6; this.group.add(m); return m; }
+  // slim: the beam narrows as you come in (to 30% inside 90 m): marking a stop from across town, not filling the road in front
+  beam(color, r = 3, h = 500, slim = false) { const m = new THREE.Mesh(this.beamGeo, this.mat(color)); m.scale.set(r, h, r); m.frustumCulled = false; m.renderOrder = 6; if (slim) m.userData.slim = r; this.group.add(m); return m; }
+  // flat: a ring lying on the ground round a stop: a thin band (0.35 m) whatever its size. Scaled from the shared torus its tube
+  // grew with the ring: 3 m of solid yellow across the road for a 22 m stop
+  ring(color, R, flat = false) {
+    const m = new THREE.Mesh(flat ? new THREE.TorusGeometry(R, 0.35, 6, 72) : this.ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: flat ? 0.75 : 0.85, depthWrite: false }));
+    if (!flat) m.scale.setScalar(R); m.renderOrder = 6; this.group.add(m); return m; }
   remove(o) { if (o) { this.group.remove(o); disposeDeep(o); } }
-  update(dt) { this.t += dt; for (const k in this.mats) this.mats[k].uniforms.uT.value = this.t; }
+  update(dt) {
+    this.t += dt; for (const k in this.mats) this.mats[k].uniforms.uT.value = this.t;
+    const v = this.g.player; if (!v) return;
+    for (const m of this.group.children) { const r0 = m.userData.slim; if (!r0) continue; const d = Math.hypot(m.position.x - v.pos.x, m.position.z - v.pos.z), k = 0.3 + 0.7 * Math.min(1, Math.max(0, (d - 90) / 360)); m.scale.x = m.scale.z = r0 * k; }
+  }
 }
 
 const lakeName = (n) => !n ? 'the pond' : /reservoir|lake|pond|loko|fishpond|pool/i.test(n) ? n.replace(/^(the )?/i, '') : n + ' (pond)';
@@ -87,7 +97,7 @@ export class Missions {
       const ch = this.chars[s.giver];
       const npc = this.makeGiver(ch); npc.position.set(s.pos[0] + 3, y, s.pos[1] + 3); this.mk.group.add(npc); s.npc = npc;
       const v = s.missions[0].vehicle;
-      s.beam = this.mk.beam(VCOL[v], 2.6, 380); s.beam.position.set(s.pos[0], y, s.pos[1]);
+      s.beam = this.mk.beam(VCOL[v], 2.6, 380, true); s.beam.position.set(s.pos[0], y, s.pos[1]);
       s.y = y;
     }
     this.refreshStory();
@@ -160,7 +170,7 @@ export class Missions {
     this.storySpot = null;
     if (!next) return;
     const npc = this.makeGiver(this.chars[next.giver]); this.mk.group.add(npc);
-    const beam = this.mk.beam(STORY_COL, 4, 1100);
+    const beam = this.mk.beam(STORY_COL, 4, 1100, true);
     this.storySpot = { giver: next.giver, pos: next.at.slice(), missions: [next], island: next.island, story: true, npc, beam, y: 0, snapped: false };
     this.placeSpot(this.storySpot);
   }
@@ -317,8 +327,8 @@ export class Missions {
       st.phase = 'deliver';
       const d = m.dropoff.pos, gy = m.vehicle === 'heli' ? this.padY(d[0], d[1]) : Math.max(0, H.h(d[0], d[1]));
       st.dest = { x: d[0], y: gy, z: d[1], name: m.dropoff.name, r: m.vehicle === 'heli' ? 30 : 24, pad: m.vehicle === 'heli', boat: m.vehicle === 'boat' };
-      const b = this.mk.beam(VCOL.drop, 6, 600); b.position.set(d[0], gy, d[1]); st.objs.push(b);
-      const ring = this.mk.ring(VCOL.drop, st.dest.r); ring.rotation.x = Math.PI / 2; ring.position.set(d[0], gy + 0.6, d[1]); st.objs.push(ring);
+      const b = this.mk.beam(VCOL.drop, 6, 600, true); b.position.set(d[0], gy, d[1]); st.objs.push(b);
+      const ring = this.mk.ring(VCOL.drop, st.dest.r, true); ring.rotation.x = Math.PI / 2; ring.position.set(d[0], gy + 0.6, d[1]); st.objs.push(ring);
       st.dest.marks = [[b, 0], [ring, 0.6]];
       if (m.vehicle === 'boat') { st.pass = this.passengerGroup(); g.player.obj.add(st.pass); }
       // passengers notice how you drive: hard turns at speed and boosting cost comfort, a calm stretch wins it back,
@@ -581,8 +591,8 @@ export class Missions {
     const y = L.veh === 'boat' ? 0 : L.veh === 'heli' && !L.pass ? this.padY(x, z) : Math.max(0, H.h(x, z));
     const r = L.r || { bike: 22, heli: 34, boat: 70 }[L.veh];
     st.dest = { x, y, z, name: L.name, r, snapped: this.regionReady(x, z), pad: L.veh === 'heli' && !L.pass };
-    const b = this.mk.beam(VCOL.drop, 6, 700); b.position.set(x, y, z);
-    const ring = this.mk.ring(VCOL.drop, Math.min(r, 40)); ring.rotation.x = Math.PI / 2; ring.position.set(x, y + 0.6, z);
+    const b = this.mk.beam(VCOL.drop, 6, 700, true); b.position.set(x, y, z);
+    const ring = this.mk.ring(VCOL.drop, Math.min(r, 40), true); ring.rotation.x = Math.PI / 2; ring.position.set(x, y + 0.6, z);
     st.legObjs = [b, ring]; st.objs.push(b, ring); st.route = null; st.routeT = 0; st.dest.marks = [[b, 0], [ring, 0.6]];
     // someone waiting at the stop (Cousin Hiʻilei by the field next to Hanalani): at the ring's edge, waving you in
     const ch = L.npc && this.chars[L.npc];
@@ -953,7 +963,7 @@ export class Missions {
         if (st.winch >= 3) {
           tgt.done = true; st.winch = 0; this.mk.group.remove(tgt.o); disposeDeep(tgt.o); this.mk.remove(tgt.b); if (tgt.canoe) { this.mk.group.remove(tgt.canoe); } st.victims++; g.audio.checkpoint();
           if (m.vehicle === 'heli') v.winch.on = false;
-          if (st.vlist.every(x => x.done)) { st.phase = 'deliver'; g.ui.flash('Patient aboard — head to ' + st.dest.name); const b = this.mk.beam(VCOL.drop, 6, 600); b.position.set(st.dest.x, st.dest.y, st.dest.z); st.objs.push(b); st.dest.marks.push([b, 0]); }
+          if (st.vlist.every(x => x.done)) { st.phase = 'deliver'; g.ui.flash('Patient aboard — head to ' + st.dest.name); const b = this.mk.beam(VCOL.drop, 6, 600, true); b.position.set(st.dest.x, st.dest.y, st.dest.z); st.objs.push(b); st.dest.marks.push([b, 0]); }
           else g.ui.flash(`Rescued ${st.victims}/${st.vlist.length}`);
         }
       } else {

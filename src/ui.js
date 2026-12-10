@@ -212,6 +212,18 @@ export class UI {
     if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) { $('#banner').classList.remove('on'); if (this.locResume) { $('#loc').classList.add('on'); this.locT = this.locResume; this.locResume = 0; } } }
     if (this.locT > 0) { this.locT -= dt; if (this.locT <= 0) $('#loc').classList.remove('on'); }
     if (this.sightT > 0) { this.sightT -= dt; if (this.sightT <= 0) { $('#sight').classList.remove('on'); document.body.classList.remove('sightOn'); } }
+    // a call or landmark card over the action prompt (on a phone held upright, "Talk to Cousin Kekoa" sat on top of Tutu's
+    // call): on touch the prompt steps aside while the card is up — the yellow button still says TALK — and with a keyboard,
+    // where the prompt shows the key, the card goes
+    this.ovlT = (this.ovlT || 0) - dt;
+    if (this.ovlT <= 0) {
+      this.ovlT = 0.2; const pr = $('#prompt'), sg = $('#sight'); let hid = false;
+      if (this.sightT > 0 && this.promptT > 0 && sg.classList.contains('on') && pr.classList.contains('on')) {
+        const a = sg.getBoundingClientRect(), b = pr.getBoundingClientRect();
+        if (a.width && b.width && a.bottom > b.top - 8 && a.top < b.bottom + 8 && a.right > b.left && a.left < b.right) { if (this.g.touch && document.body.classList.contains('touchdev')) hid = true; else this.hideSight(); }
+      }
+      pr.classList.toggle('hid', hid);
+    }
     this.objective();
     this.miniT -= dt; if (this.miniT <= 0) { this.miniT = 0.08; this.minimap(); }
     if (!g.missions.active) $('#mpanel').classList.remove('on');
@@ -350,8 +362,11 @@ export class UI {
     // Settings). Not over a card, and not once you're there (it sat on the helicopter over the landing ring)
     const ot0 = o && (o.to || o);
     if (!o || g.save.settings.objPin === false || g.menu > 0 || Math.hypot(ot0.x - g.player.pos.x, ot0.z - g.player.pos.z) < 40) { el.style.display = 'none'; return; }
-    const cam = g.world.camera, p = new THREE.Vector3(o.x, (o.y || 0) + 6, o.z).project(cam);
-    const W = innerWidth, H = innerHeight;
+    // a far stop's pin floats higher (up to 28 m over it): at 6 m it sat on the vanishing point of the road ahead — right where
+    // you look for the next turn and the traffic (playtest). Near it fades back: the stop's own beam and ring take over
+    const dd = Math.hypot(ot0.x - g.player.pos.x, ot0.z - g.player.pos.z);
+    const cam = g.world.camera, p = new THREE.Vector3(o.x, (o.y || 0) + 6 + Math.min(22, Math.max(0, dd - 100) / 14), o.z).project(cam);
+    const U = cam.userData, W = U.vw || innerWidth, H = U.vh || innerHeight;   // (the view's size, kept by world.resize)
     let x = (p.x * 0.5 + 0.5) * W, y = (-p.y * 0.5 + 0.5) * H; const behind = p.z > 1;
     if (behind) { x = W - x; y = H - y; }
     // on touch screens the bottom ~230 px are thumb controls: keep an edge marker above them
@@ -372,6 +387,7 @@ export class UI {
       if (r.height && x > r.left - 40 && x < r.right + 40 && y > r.top - 26 && y < r.bottom + 26) y = r.bottom + 34 < H - m ? r.bottom + 34 : Math.max(m, r.top - 34);
     }
     el.classList.toggle('off', off); el.classList.toggle('guide', !!o.guide); el.classList.toggle('flip', x > W - 150);   // near the right edge the label goes on the left, or it is cut off
+    el.style.opacity = !off && dd < 220 ? (0.5 + 0.5 * Math.max(0, (dd - 60) / 160)).toFixed(2) : '';
     const ot = o.to || o, d = Math.hypot(ot.x - g.player.pos.x, ot.z - g.player.pos.z);
     el.querySelector('.d').textContent = this.dist(d);
     el.querySelector('.l').textContent = o.label || '';

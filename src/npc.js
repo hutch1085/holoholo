@@ -2,7 +2,7 @@
 // ambient sailboats/catamarans and tour helicopters.
 import * as THREE from 'three';
 import { lampGlowTexture, CAR_COLORS } from './vehicles/models.js';
-import { carBodyGeo, wheelGeo, lampGeos, carMaterial } from './vehicles/cars.js';
+import { carBodyGeo, wheelGeo, lampGeos, carMaterial, carGeo } from './vehicles/cars.js';
 import { ENV } from './world/env.js';
 import { makeWhale, makeDolphin, makeTurtle } from './vehicles/critters.js';
 import { mulberry, damp, lonLatToWorld, worldToLonLat, disposeDeep } from './core.js';
@@ -13,6 +13,10 @@ const _R = {};   // scratch for road lookups
 
 const SPEED = [27, 24, 19, 17, 15, 12, 7, 6];
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3(), _c = new THREE.Color();
+const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere(new THREE.Vector3(), 3.5);
+// the traffic lives in a disc round you: cars appear between R_IN and R_OUT (closer than 320 m only behind you) and drive
+// off at R_DROP. It used to spread 40 cars (on a phone) out to 1150 m, which left about 3 within 150 m of you
+const R_IN = 80, R_OUT = 620, R_DROP = 720, KCAP = 170;   // KCAP: instances per body style (was 64)
 
 // how busy the roads are: Honolulu fills the cap, Maui and the Big Island are steady, Molokaʻi and Lānaʻi barely see a car
 function islandBusy(x, z) {
@@ -34,13 +38,18 @@ export class Traffic {
     this.glowM = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0x000000, map: lampGlowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
     this.kinds = [0, 1, 2, 3].map(k => {
       const body = carBodyGeo(k, 1), detail = wheelGeo(k, 1), { lights, flares } = lampGeos(k);
-      const b = new THREE.InstancedMesh(body, bodyM, 64), d = new THREE.InstancedMesh(detail, detM, 64), l = new THREE.InstancedMesh(lights, this.lampM, 64), f = new THREE.InstancedMesh(flares, this.glowM, 64);
-      b.castShadow = b.receiveShadow = d.castShadow = d.receiveShadow = true; b.count = d.count = l.count = f.count = 0; b.frustumCulled = d.frustumCulled = l.frustumCulled = f.frustumCulled = false; l.visible = f.visible = false; f.renderOrder = 2; this.group.add(b, d, l, f);
-      return { b, d, l, f };
+      const b = new THREE.InstancedMesh(body, bodyM, KCAP), d = new THREE.InstancedMesh(detail, detM, KCAP), l = new THREE.InstancedMesh(lights, this.lampM, KCAP), f = new THREE.InstancedMesh(flares, this.glowM, KCAP);
+      // past lodR a car is a few pixels: the parked cars' simple body-and-wheels mesh, no shadow
+      const fb = new THREE.InstancedMesh(carGeo(k, 0), bodyM, KCAP);
+      b.castShadow = b.receiveShadow = d.castShadow = d.receiveShadow = true; fb.castShadow = fb.receiveShadow = false;
+      b.count = d.count = l.count = f.count = fb.count = 0; b.frustumCulled = d.frustumCulled = l.frustumCulled = f.frustumCulled = fb.frustumCulled = false; l.visible = f.visible = false; f.renderOrder = 2; this.group.add(b, d, fb, l, f);
+      return { b, d, l, f, fb };
     });
-    this.spawnT = 0; this.rnd = mulberry(99);
+    this.spawnT = 0; this.rnd = mulberry(99); this.dens = 4.5; this.lodR = 110; this.grid = new Map();
   }
-  setQuality(q) { this.max = [40, 58, 84, 110][q]; }   // phones used to get 12 cars for a whole kilometre of town: you never met one
+  // max: the most cars at once; dens: cars per km of road round you (was 1.3, spread twice as wide); lodR: full detail out to
+  // here. Only the cars in view are drawn, so the cost on screen is about a sixth of the count (a phone held upright: a tenth)
+  setQuality(q) { this.max = [150, 190, 240, 300][q]; this.dens = [5, 6, 7, 8][q]; this.lodR = [110, 150, 200, 260][q]; }
   edgePoint(net, e, s, out) {
     const st = net.es[e], n = net.np[e], xy = net.xy;
     let acc = 0;
@@ -55,7 +64,7 @@ export class Traffic {
   spawn(focus) {
     const g = this.g, net = g.netAt(focus.x, focus.z); if (!net) return;
     // half the cars appear on the roads around you (main roads favoured), the rest anywhere in the kilometre around
-    const close = this.rnd() < 0.65, r = close ? 420 : 850, list = net.query(focus.x - r, focus.z - r, focus.x + r, focus.z + r);
+    const close = this.rnd() < 0.65, r = close ? 380 : R_OUT + 30, list = net.query(focus.x - r, focus.z - r, focus.x + r, focus.z + r);
     const cam = g.world.camera, cdx = Math.sin(g.cam ? g.cam.yaw || 0 : 0), cdz = Math.cos(g.cam ? g.cam.yaw || 0 : 0);   // camera forward
     for (let tries = 0; tries < 20; tries++) {
       const e = list[Math.floor(this.rnd() * list.length)]; if (e === undefined) return;
@@ -63,12 +72,11 @@ export class Traffic {
       if (net.ec[e] >= 4 && this.rnd() < 0.55) continue;     // side streets get fewer
       if (net.len[e] < 160 && this.rnd() > 0.35 + net.len[e] / 250) continue;   // by length, not by count: the freeway's long edges were starved
       const s = this.rnd() * net.len[e], p = this.edgePoint(net, e, s, {});
-      const d = Math.hypot(p.x - focus.x, p.z - focus.z); if (d < 90 || d > 900) continue;
+      const d = Math.hypot(p.x - focus.x, p.z - focus.z); if (d < R_IN || d > R_OUT) continue;
       if (d < 320) { const fx = p.x - cam.position.x, fz = p.z - cam.position.z; if (fx * cdx + fz * cdz > 0) continue; }   // close ones only out of sight (behind you), no popping in
       const kind = this.rnd() < 0.45 ? 0 : this.rnd() < 0.5 ? 1 : this.rnd() < 0.5 ? 2 : 3;
-      if (this.kinds[kind].b.count >= 60) continue;
       const dir = net.tw && net.tw[e] ? -net.tw[e] : this.rnd() < 0.5 ? 1 : -1;   // (a divided road's carriageway runs one way: keep right, the median on your left)
-      this.cars.push({ ln: this.rnd() < 0.35 ? 1 : 0, net, e, s, dir, v: SPEED[net.ec[e]] * (0.8 + this.rnd() * 0.3), vmax: SPEED[net.ec[e]], kind, col: CAR_COLORS[Math.floor(this.rnd() * CAR_COLORS.length)], x: p.x, y: 0, z: p.z, yaw: 0, vx: 0, vz: 0, honk: 0, stuck: 0, pitch: 0 });
+      this.cars.push({ id: this.nid = (this.nid || 0) + 1, ln: this.rnd() < 0.35 ? 1 : 0, net, e, s, dir, v: SPEED[net.ec[e]] * (0.8 + this.rnd() * 0.3), vmax: SPEED[net.ec[e]], kind, col: CAR_COLORS[Math.floor(this.rnd() * CAR_COLORS.length)], x: p.x, y: 0, z: p.z, yaw: 0, vx: 0, vz: 0, honk: 0, stuck: 0, pitch: 0 });
       return;
     }
   }
@@ -90,15 +98,18 @@ export class Traffic {
     // how much drivable road is around: a Honolulu grid fills the cap, a Molokaʻi highway gets a few cars
     this.kmT = (this.kmT || 0) - dt;
     if (this.kmP && Math.hypot(focus.x - this.kmP[0], focus.z - this.kmP[1]) > 1500) this.kmT = 0;   // fast travel: size the new town now
-    if (this.kmT <= 0) { this.kmP = [focus.x, focus.z]; this.kmT = 2; const net = g.netAt(focus.x, focus.z); let km = 0; if (net) for (const e of net.query(focus.x - 900, focus.z - 900, focus.x + 900, focus.z + 900)) if (net.ec[e] <= 5 && net.drivable(e)) km += Math.min(net.len[e], 1800) / 1000; this.localKm = km; this.busyF = islandBusy(focus.x, focus.z); }
-    const bf = this.busyF ?? 1, cap = Math.min(this.max, Math.max(bf > 0 ? (bf < 0.5 ? 1 : 2) : 0, Math.round((this.localKm || 0) * 1.3 * bf)));   // ~1.3 cars per km of road within 900 m (was 0.8: Honolulu felt empty)
-    if (this.spawnT <= 0 && this.cars.length < cap * busy) { this.spawnT = 0.12; this.spawn(focus); }
+    if (this.kmT <= 0) { this.kmP = [focus.x, focus.z]; this.kmT = 2; const net = g.netAt(focus.x, focus.z), B = R_OUT + 30; let km = 0; if (net) for (const e of net.query(focus.x - B, focus.z - B, focus.x + B, focus.z + B)) if (net.ec[e] <= 5 && net.drivable(e)) km += Math.min(net.len[e], 2 * B) / 1000; this.localKm = km; this.busyF = islandBusy(focus.x, focus.z); }
+    const bf = this.busyF ?? 1, cap = Math.min(this.max, Math.max(bf > 0 ? (bf < 0.5 ? 1 : 2) : 0, Math.round((this.localKm || 0) * this.dens * bf)));   // cars per km of road in the disc round you
+    if (this.spawnT <= 0 && this.cars.length < cap * busy) { this.spawnT = this.cars.length < cap * busy * 0.7 ? 0.05 : 0.12; this.spawn(focus); }   // (quicker while the town fills: after a fast travel)
     // arrived somewhere quieter (Honolulu to Kaunakakai): let the surplus drive off out of sight rather than linger
     if (this.cars.length > cap * busy + 2) { let far = -1, fd = 420; for (let i = 0; i < this.cars.length; i++) { const c = this.cars[i], d = Math.hypot(c.x - focus.x, c.z - focus.z); if (d > fd) { fd = d; far = i; } } if (far >= 0) this.cars.splice(far, 1); }
-    const p = {}, ms = g.missions, bikeJob = ms && ms.active && g.player && g.player.kind === 'bike', race = bikeJob && ms.active.type === 'race' ? g.player.pos : null, onJob = bikeJob && !race ? g.player.pos : null;
+    // the spacing check looks at the cars in the 24 m cells round each car (it used to compare every pair: 130 cars is 17,000 pairs)
+    const G = this.grid; if (G.size > 4000) G.clear(); for (const a of G.values()) a.length = 0;
+    for (const c of this.cars) { const k = Math.floor(c.x / 24) * 131072 + Math.floor(c.z / 24); let a = G.get(k); if (!a) G.set(k, a = []); a.push(c); }
+    const camP = g.world.camera.position, p = {}, ms = g.missions, bikeJob = ms && ms.active && g.player && g.player.kind === 'bike', race = bikeJob && ms.active.type === 'race' ? g.player.pos : null, onJob = bikeJob && !race ? g.player.pos : null;
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
-      if (Math.hypot(c.x - focus.x, c.z - focus.z) > 1150 || !g.world.nets[c.net.region]) { this.cars.splice(i, 1); continue; }
+      if (Math.hypot(c.x - focus.x, c.z - focus.z) > R_DROP || !g.world.nets[c.net.region]) { this.cars.splice(i, 1); continue; }
       // spacing / player avoidance
       let want = c.vmax;
       // during a bike race, nearby drivers pull onto the shoulder and slow right down
@@ -108,7 +119,8 @@ export class Traffic {
       if (yieldTo) c.pull = Math.min(1, (c.pull || 0) + dt * 1.5); else c.pull = Math.max(0, (c.pull || 0) - dt * 0.5);
       if (c.pull > 0) want = Math.min(want, c.vmax * (1 - 0.8 * c.pull));
       const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
-      for (const o of this.cars) { if (o === c) continue; const dx = o.x - c.x, dz = o.z - c.z; const ahead = dx * fx + dz * fz; if (ahead > 0 && ahead < 16 && Math.abs(dx * fz - dz * fx) < 2.6) want = Math.min(want, o.v * 0.9 + (ahead - 7) * 0.6); }
+      const gx = Math.floor(c.x / 24), gz = Math.floor(c.z / 24);
+      for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) { const A = G.get((gx + ix) * 131072 + gz + iz); if (A) for (const o of A) { if (o === c || Math.sin(o.yaw) * fx + Math.cos(o.yaw) * fz < 0.3) continue; const dx = o.x - c.x, dz = o.z - c.z; const ahead = dx * fx + dz * fz; if (ahead > 0 && ahead < 16 && Math.abs(dx * fz - dz * fx) < 2.6) want = Math.min(want, o.v * 0.9 + (ahead - 7) * 0.6); } }   // (only cars going our way: on a narrow street with parked cars the two lanes are 2.2 m apart, and two oncoming cars each took the other for the car in front and stopped nose to nose for good)
       // the rider: brake early enough to actually stop, and pull for the shoulder if they're coming straight at us
       let dodge = false;
       if (player) {
@@ -122,6 +134,27 @@ export class Traffic {
             if (c.honk <= 0) { c.honk = 2.2; g.audio.horn(c.x, c.z, 0.6); }
           }
         } else c.stuck = 0;
+      }
+      // a junction: wait for a car crossing it from the side — the one nearer the junction goes first (ties: the older car);
+      // oncoming and same-way cars don't count. Three seconds of waiting lets a car through anyway, so nothing locks up.
+      // (With three times the cars, drivers ghosting through each other at every crossroads stood out.)
+      if (c.force > 0) c.force -= dt;
+      else {
+        const net = c.net, toN = c.dir > 0 ? net.len[c.e] - c.s : c.s; let block = false;
+        if (toN < 16) {
+          const ix = c.dir > 0 ? net.es[c.e] + net.np[c.e] - 1 : net.es[c.e], jx = net.xy[ix * 2], jz = net.xy[ix * 2 + 1];
+          const hx = Math.floor(jx / 24), hz = Math.floor(jz / 24);
+          for (let ix2 = -1; ix2 <= 1 && !block; ix2++) for (let iz2 = -1; iz2 <= 1 && !block; iz2++) {
+            const A = G.get((hx + ix2) * 131072 + hz + iz2); if (!A) continue;
+            for (const o of A) {
+              if (o === c) continue; const ox = o.x - jx, oz = o.z - jz, od = Math.hypot(ox, oz); if (od > 9) continue;
+              if (Math.abs(Math.sin(o.yaw) * fx + Math.cos(o.yaw) * fz) > 0.7) continue;   // same way, or oncoming
+              if (od < toN - 0.5 || (Math.abs(od - toN) <= 0.5 && o.id < c.id)) { block = true; break; }
+            }
+          }
+        }
+        if (block) { want = Math.min(want, Math.max(0, (toN - 6) * 1.2)); c.wait = (c.wait || 0) + dt; if (c.wait > 3) { c.force = 2.5; c.wait = 0; } }
+        else c.wait = 0;
       }
       c.dodge = dodge ? Math.min(1, (c.dodge || 0) + dt * 3.5) : Math.max(0, (c.dodge || 0) - dt * 0.5);
       if (c.stuck > 1.6 && c.honk <= 0) { c.honk = 1.2; g.audio.horn(c.x, c.z, 0.5); c.stuck = -3; }
@@ -140,22 +173,39 @@ export class Traffic {
       if (Math.hypot(c.vx, c.vz) > 80) { c.vx = c.vz = 0; }
       c.x = nx; c.z = nz;
       const ty = Math.atan2(dx, dz); let dy = ty - c.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI; c.yaw += dy * Math.min(1, dt * 8);
-      const st = c.net.structs, sd = Math.max(0, Math.min(c.net.len[c.e], c.s));
-      c.y = st ? st.edgeH(c.e, sd, H.h(nx, nz)) : H.h(nx, nz);
-      const hf = st ? st.edgeH(c.e, sd + 2 * c.dir, H.h(nx + dx * 2, nz + dz * 2)) : H.h(nx + dx * 2, nz + dz * 2); c.pitch = damp(c.pitch, Math.atan2(hf - c.y, 2), 6, dt);
+      // the ground under a car (two height reads: most of a car's cost) every frame when it's in view or within 150 m; a car out
+      // of sight further off reads it every 4th frame
+      const ox = c.x - camP.x, oz = c.z - camP.z;
+      if (c.seen || ox * ox + oz * oz < 22500 || (c.hT = (c.hT || 0) - 1) <= 0) {
+        c.hT = 4;
+        const st = c.net.structs, sd = Math.max(0, Math.min(c.net.len[c.e], c.s));
+        c.y = st ? st.edgeH(c.e, sd, H.h(nx, nz)) : H.h(nx, nz);
+        const hf = st ? st.edgeH(c.e, sd + 2 * c.dir, H.h(nx + dx * 2, nz + dz * 2)) : H.h(nx + dx * 2, nz + dz * 2); c.pitch = damp(c.pitch, Math.atan2(hf - c.y, 2), 6, dt);
+      }
     }
     // lamps come on from dusk
     const nite = g.world.sky.night || 0, lit = nite > 0.04;
     this.lampM.color.setScalar(Math.min(1, nite * 1.6)); this.glowM.color.setScalar(Math.min(1, nite * 1.3) * 0.85);
-    for (const k of this.kinds) { k.b.count = k.d.count = k.l.count = k.f.count = 0; k.l.visible = k.f.visible = lit; }
+    for (const k of this.kinds) { k.b.count = k.d.count = k.l.count = k.f.count = k.fb.count = 0; k.l.visible = k.f.visible = lit; }
+    const cam = g.world.camera; cam.updateMatrixWorld(); _fr.setFromProjectionMatrix(_pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const cx = cam.position.x, cz = cam.position.z, L2 = this.lodR * this.lodR;
+    let shown = 0;
     for (const c of this.cars) {
-      if (this.kinds[c.kind].b.count >= 64) continue;   // (the instanced meshes hold 64 of a kind)
-      const K = this.kinds[c.kind], i = K.b.count++;
-      K.d.count++; K.l.count++; K.f.count++;
-      _e.set(-c.pitch, c.yaw, 0, 'YXZ'); _q.setFromEuler(_e); _p.set(c.x, c.y, c.z); _m.compose(_p, _q, _s);
-      K.b.setMatrixAt(i, _m); K.d.setMatrixAt(i, _m); if (lit) { K.l.setMatrixAt(i, _m); K.f.setMatrixAt(i, _m); } _c.set(c.col); K.b.setColorAt(i, _c);
+      const dx = c.x - cx, dz = c.z - cz, d2 = dx * dx + dz * dz; c.seen = false;
+      if (d2 > 2025) { _sph.center.set(c.x, c.y + 1, c.z); if (!_fr.intersectsSphere(_sph)) continue; }   // out of view (within 45 m: drawn anyway, for the shadow)
+      c.seen = true;
+      const K = this.kinds[c.kind];
+      _e.set(-c.pitch, c.yaw, 0, 'YXZ'); _q.setFromEuler(_e); _p.set(c.x, c.y, c.z); _m.compose(_p, _q, _s); _c.set(c.col);
+      if (d2 < L2) { if (K.b.count >= KCAP) continue; const i = K.b.count++; K.d.count++; K.b.setMatrixAt(i, _m); K.d.setMatrixAt(i, _m); K.b.setColorAt(i, _c); }
+      else { if (K.fb.count >= KCAP) continue; const i = K.fb.count++; K.fb.setMatrixAt(i, _m); K.fb.setColorAt(i, _c); }
+      if (lit) { const j = K.l.count++; K.f.count++; K.l.setMatrixAt(j, _m); K.f.setMatrixAt(j, _m); }
+      shown++;
     }
-    for (const k of this.kinds) { k.b.instanceMatrix.needsUpdate = true; k.d.instanceMatrix.needsUpdate = true; if (lit) { k.l.instanceMatrix.needsUpdate = true; k.f.instanceMatrix.needsUpdate = true; } if (k.b.instanceColor) k.b.instanceColor.needsUpdate = true; }
+    this.shown = shown;
+    for (const k of this.kinds) {
+      k.b.instanceMatrix.needsUpdate = k.d.instanceMatrix.needsUpdate = k.fb.instanceMatrix.needsUpdate = true; if (lit) { k.l.instanceMatrix.needsUpdate = true; k.f.instanceMatrix.needsUpdate = true; }
+      if (k.b.instanceColor) k.b.instanceColor.needsUpdate = true; if (k.fb.instanceColor) k.fb.instanceColor.needsUpdate = true;
+    }
   }
   hit(x, z, r, y) {
     for (const c of this.cars) {

@@ -69,7 +69,8 @@ export class ChaseCam {
     if (Math.abs(this.cam.fov - this.fov) > 0.05) { this.cam.fov = this.fov; this.cam.updateProjectionMatrix(); }
     // a phone held upright: the vehicle sits lower on the screen, so a card in the middle (a lesson, Tutu's call) covers
     // the road far ahead instead of the bike and the road right in front of it
-    const low = portrait && document.body.classList.contains('touchdev') ? 0.13 : 0, W = innerWidth, Hh = innerHeight;
+    // the view's own size (world.resize keeps it): setViewOffset sets the aspect, and on an iPhone Home Screen app the canvas can be taller than innerHeight
+    const U = this.cam.userData, low = portrait && document.body.classList.contains('touchdev') ? 0.13 : 0, W = U.vw || innerWidth, Hh = U.vh || innerHeight;
     if (low !== this.vLow || W !== this.vW || Hh !== this.vH) {
       this.vLow = low; this.vW = W; this.vH = Hh;
       if (low) this.cam.setViewOffset(W, Hh, 0, -Math.round(Hh * low), W, Hh); else if (this.cam.view) this.cam.clearViewOffset();

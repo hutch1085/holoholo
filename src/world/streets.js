@@ -239,7 +239,7 @@ export class Streets {
   collide(x, z, r, y) {
     let best = null;
     for (const g of this.nodes.values()) {
-      const C = g.userData.coll; if (!C || !g.visible) continue;
+      const C = g.userData.coll; if (!C || !g.visible || !g.userData.carsOn) continue;   // (only cars that are drawn: see update)
       const b = g.userData.node.b; if (x < b[0] - 3 || x > b[2] + 3 || z < b[1] - 3 || z > b[3] + 3) continue;
       const L = C.grid.get((Math.floor((x - b[0]) / 8) + 1) * 4096 + Math.floor((z - b[1]) / 8) + 1); if (!L) continue;
       for (const i of L) {
@@ -267,26 +267,31 @@ export class Streets {
       g.visible = n.used >= fr - 1 && (n.ready || n.children) && cx * cx + cz * cz < this.R ** 2;
       g.userData.glows.visible = night > 0.05;
       const bx = Math.max(n.b[0] - cam.x, 0, cam.x - n.b[2]), bz = Math.max(n.b[1] - cam.z, 0, cam.z - n.b[3]);
-      const pv = cx * cx + cz * cz < this.Rc ** 2, near = bx * bx + bz * bz < 90 * 90;   // streets within ~90 m get the detailed cars
+      // parked cars are drawn out to Rc from the camera, car by car (the nearest part of the tile decides whether to look at
+      // all). It used to go by the tile's centre: on a phone (Rc 300 m) a 570 m tile whose centre was over 300 m away hid
+      // its cars even right beside you — and they still stopped the bike (the playtest's "invisible parked car"; 12 within
+      // 40 m on Kapahulu Ave). collide() now only counts the cars that are drawn.
+      const pv = bx * bx + bz * bz < this.Rc ** 2, near = bx * bx + bz * bz < 90 * 90;   // streets within ~90 m get the detailed cars
+      g.userData.carsOn = pv;
       for (const m of g.userData.parked) {
         const sp = m.userData.split;
-        if (sp) { m.visible = pv && near; sp.lo.visible = pv; if (pv) this.splitCars(m, sp, n.b, cam, near); }
+        if (sp) { m.visible = pv && near; sp.lo.visible = pv; if (pv) this.splitCars(m, sp, n.b, cam, near); else sp.at = null; }
         else if (!m.userData.paired) m.visible = pv && (m.userData.lod === undefined || (m.userData.lod === 0) === near);
       }
     }
   }
-  // deal parked cars between the detailed and the simple mesh by each car's distance (re-done every ~12 m of movement)
+  // deal parked cars to the detailed mesh (within 90 m), the simple one (out to Rc) or neither, by each car's own distance
+  // (re-done every ~12 m of movement near you, every ~30 m for a tile further off)
   splitCars(hi, sp, b, cam, near) {
     const lo = sp.lo, n = sp.xz.length / 2;
-    if (!near) { if (sp.at !== 'far') { lo.instanceMatrix.array.set(sp.M); lo.instanceColor.array.set(sp.C); lo.count = n; hi.count = 0; lo.instanceMatrix.needsUpdate = lo.instanceColor.needsUpdate = true; sp.at = 'far'; } return; }
-    if (sp.at && sp.at !== 'far' && Math.hypot(cam.x - sp.at[0], cam.z - sp.at[1]) < 12) return;
-    sp.at = [cam.x, cam.z];
-    const HM = hi.instanceMatrix.array, HC = hi.instanceColor.array, LM = lo.instanceMatrix.array, LC = lo.instanceColor.array, R2 = 90 * 90;   // same 90 m as the per-tile rule above
+    if (sp.at && sp.near === near && sp.rc === this.Rc && Math.hypot(cam.x - sp.at[0], cam.z - sp.at[1]) < (near ? 12 : 30)) return;
+    sp.at = [cam.x, cam.z]; sp.near = near; sp.rc = this.Rc;
+    const HM = hi.instanceMatrix.array, HC = hi.instanceColor.array, LM = lo.instanceMatrix.array, LC = lo.instanceColor.array, R2 = 90 * 90, F2 = this.Rc * this.Rc;   // same 90 m as the per-tile rule above
     let a = 0, c = 0;
     for (let j = 0; j < n; j++) {
-      const dx = sp.xz[j * 2] + b[0] - cam.x, dz = sp.xz[j * 2 + 1] + b[1] - cam.z;
-      if (dx * dx + dz * dz < R2) { HM.set(sp.M.subarray(j * 16, j * 16 + 16), a * 16); HC.set(sp.C.subarray(j * 3, j * 3 + 3), a * 3); a++; }
-      else { LM.set(sp.M.subarray(j * 16, j * 16 + 16), c * 16); LC.set(sp.C.subarray(j * 3, j * 3 + 3), c * 3); c++; }
+      const dx = sp.xz[j * 2] + b[0] - cam.x, dz = sp.xz[j * 2 + 1] + b[1] - cam.z, d2 = dx * dx + dz * dz;
+      if (d2 < R2) { HM.set(sp.M.subarray(j * 16, j * 16 + 16), a * 16); HC.set(sp.C.subarray(j * 3, j * 3 + 3), a * 3); a++; }
+      else if (d2 < F2) { LM.set(sp.M.subarray(j * 16, j * 16 + 16), c * 16); LC.set(sp.C.subarray(j * 3, j * 3 + 3), c * 3); c++; }
     }
     hi.count = a; lo.count = c;
     hi.instanceMatrix.needsUpdate = hi.instanceColor.needsUpdate = lo.instanceMatrix.needsUpdate = lo.instanceColor.needsUpdate = true;

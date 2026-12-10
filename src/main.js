@@ -40,8 +40,24 @@ const stage = (s) => { $('#stage').textContent = s; };
 // Without it the first ō on screen could be drawn as o plus a loose macron until that piece arrived)
 if (document.fonts && document.fonts.load) for (const f of ['500 16px "M PLUS Rounded 1c"', '700 16px "M PLUS Rounded 1c"', '800 16px "M PLUS Rounded 1c"', '900 16px "M PLUS Rounded 1c"']) document.fonts.load(f, 'Aa ʻĀāĒēĪīŌōŪū').catch(() => {});
 onProgress((l, t) => { if (ready) return; const p = t ? Math.min(1, l / t) : 0; $('#bar i').style.width = Math.round(p * 100) + '%'; });   // later background streaming doesn't move the bar
-function resize() { world.resize(innerWidth, innerHeight); }
+// the 3D view is sized by the canvas's own box (the page's), not the window's: on an iPhone Home Screen app the two differ
+function resize() { const c = canvas, w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight; world.resize(w, h); }
 addEventListener('resize', resize);
+// iPhone Home Screen app (iOS 26): with the see-through status bar the page is laid out one status bar shorter than the
+// screen, and a blank band sat at the bottom "where the browser bar would go" (the playtest). index.html asks iOS for
+// the full height; where a band is still left, #app is stretched down over it. Nothing changes anywhere else.
+function fitStandalone() {
+  const E = appEnv(), app = $('#app'); if (!E.ios || !E.standalone || !app || !/iPhone|iPod/.test(navigator.userAgent)) return;   // (iPhone only: an iPad app can sit in a Stage Manager window smaller than its screen)
+  app.style.setProperty('--app-gap', '0px');
+  const portrait = innerHeight >= innerWidth, full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height), across = portrait ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+  const gap = Math.round(full - app.getBoundingClientRect().bottom);
+  if (Math.abs(innerWidth - across) <= 2 && gap > 2 && gap <= 100) app.style.setProperty('--app-gap', gap + 'px');   // (a status bar's height: 47–62 px on today's iPhones)
+  resize();
+}
+for (const ev of ['resize', 'orientationchange', 'pageshow']) addEventListener(ev, () => { fitStandalone(); setTimeout(fitStandalone, 350); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(fitStandalone, 150); });   // (back from the app switcher)
+if (typeof ResizeObserver === 'function') new ResizeObserver(() => resize()).observe(canvas);
+fitStandalone(); setTimeout(fitStandalone, 600);
 let titleT = 0, titleSpot = null, titleAcc = 0, titleR = 2600;
 function titleCam(dt) {
   titleT += dt;

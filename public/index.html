@@ -23,7 +23,7 @@ LAYOUT: map-first full-screen game; HUD in corners, dialogs as centered cards, t
 :root{color-scheme:dark;--sea:#062a3d;--sea2:#0b4562;--glass:rgba(6,34,52,.74);--line:rgba(255,244,226,.14);--ink:#fff4e2;--mute:#b9d3dc;--sun:#ff7a3d;--sun2:#ffb347;--pink:#ff4fa3;--leaf:#2ec4b6;--gold:#ffcf3a;--safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);--safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px)}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:#06202f;color:var(--ink);font:600 15px/1.4 "M PLUS Rounded 1c",Nunito,system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
-#app{position:fixed;inset:0}
+#app{position:fixed;top:0;left:0;right:0;bottom:calc(0px - var(--app-gap,0px))}
 canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--sun2);outline-offset:2px}
@@ -494,6 +494,11 @@ body.touchdev .xbtn{width:44px;height:44px}
 .warn{color:#ffb4a8}
 /* the welcome card on a short phone held upright (iPhone SE, 667 px): everything above Let's go on one screen */
 @media (orientation:portrait) and (max-height:760px){#welcome .card{padding:12px 12px 10px;gap:7px}#welcome .wt{font-size:22px}#welcome .ws{display:none}#welcome .wfirst{padding:7px 10px;gap:8px}#welcome .wfirst i{width:30px;height:30px}#welcome .wfirst i svg{width:28px;height:28px}#welcome .wfirst b{font-size:15.5px}#welcome .wfirst span{font-size:12.5px;line-height:1.3}#welcome .wrows{gap:4px}#welcome .wrows>div{font-size:12.5px;line-height:1.3}#welcome .wi{width:22px;height:22px}#welcome .wk{padding-top:6px;gap:0 10px}#welcome .wk>div{font-size:12px;min-height:25px;line-height:1.22}#welcome .wk kbd{font-size:11px;padding:2px 6px}#welcome .wk.touch .wkk{min-width:104px}#welcome .wk.touch>div:nth-child(4),#welcome .wk.touch>div:nth-child(5){display:none}#welcome .wapp{padding:5px 9px;font-size:11.5px;line-height:1.3}#welcome .wapp i,#welcome .wapp i svg{width:22px;height:22px}#welcome .wfoot span{display:none}#welcome .wgo{min-height:44px}}
+/* iPhone Home Screen app (iOS 26): ask for the whole screen — a page as tall as the screen gets the full viewport, and
+   #app then reaches the bottom (main.js fitStandalone stretches it over whatever band is still left) */
+@media (display-mode:standalone),(display-mode:fullscreen){html{min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}}
+/* the action prompt stepping aside for a call or landmark card (ui.hud) */
+#prompt.hid{opacity:0!important;visibility:hidden!important;pointer-events:none!important}
 </style>
 </head>
 <body>

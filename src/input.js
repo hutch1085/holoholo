@@ -119,7 +119,8 @@ export function buildTouchUI(input, root, actions = {}) {
     // a touch on (or near) the resting stick uses it as is; anywhere else in the zone moves the stick under the thumb
     let bx = cx, by = cy;
     if (Math.hypot(e.clientX - cx, e.clientY - cy) > rad + 24) {
-      bx = clamp(e.clientX, rad + 6, innerWidth - rad - 6); by = clamp(e.clientY, rad + 6, innerHeight - rad - 6);
+      const ap = document.getElementById('app'), vw = (ap && ap.clientWidth) || innerWidth, vh = (ap && ap.clientHeight) || innerHeight;   // (the game's own box: on an iPhone Home Screen app it can reach below innerHeight)
+      bx = clamp(e.clientX, rad + 6, vw - rad - 6); by = clamp(e.clientY, rad + 6, vh - rad - 6);
     }
     sc = { x: bx, y: by };
     stick.style.transform = `translate(${bx - cx}px,${by - cy}px)`; stick.classList.add('live');

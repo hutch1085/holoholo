@@ -310,7 +310,7 @@ export class World {
     return false;
   }
   inlandWet(x, z, pad = 0) { for (const k in this.inland) { const w = this.inland[k].wet(x, z, pad); if (w) return w; } return null; }
-  resize(w, h) { this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+  resize(w, h) { this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.userData.vw = w; this.camera.userData.vh = h; this.camera.updateProjectionMatrix(); }   // (vw/vh: the view's size for per-frame code, without reading the DOM every frame)
   setQuality(q) {
     this.quality = q; if (this.sky && this.sky.setCloudQuality) this.sky.setCloudQuality(q); this.terrain.setQuality(q); this.buildings.setQuality(q); this.veg.setQuality(q); this.streets.setQuality(q); this.grass.setQuality(q); if (this.shadows) this.shadows.setQuality(q);
     // render resolution: starts sharp, then Game.adapt() trades pixels for frame rate between these bounds
