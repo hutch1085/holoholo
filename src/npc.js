@@ -558,7 +558,8 @@ export class Wildlife {
       const fd = this.forced && this.forced.animal === 'dolphin';
       const podCap = fd || da ? (g.world.quality === 0 ? 3 : 4) : this.forced ? 0 : 1;   // (a dolphin is one draw: a phone had two pods, now three)
       if (!this.forced && this.pods.length >= podCap) { const k = this.pods.findIndex(q => q.st === 'roam' && astern(q.x, q.z, 1000)); if (k >= 0) { for (const m of this.pods[k].list) { this.put('d', m.o); } this.pods.splice(k, 1); } }
-      if (podCap && this.pods.filter(q => !q.spotted).length < podCap && this.pods.length < podCap + 1 && (da || fd || this.rnd() < 0.12)) {
+      this.podT = Math.max(0, (this.podT || 0) - 1.5);
+      if (podCap && this.pods.filter(q => !q.spotted).length < podCap && this.pods.length < podCap + 1 && (da || fd || (!this.podT && this.rnd() < 0.12))) {
         const c = fd ? [this.forced.x, this.forced.z] : [focus.x, focus.z];
         const s = fd ? this.waterSpot(c[0], c[1], 250, 1500, 10) : this.waterSpot(c[0], c[1], 150, 600, 8, look, 1.4);
         if (s) {
@@ -567,6 +568,7 @@ export class Wildlife {
           const pod = { x: s[0], z: s[1], yaw: fd ? this.rnd() * 6.28 : Math.atan2(tx - s[0], tz - s[1]), list: [], spotted: false, st: 'roam', cool: 0, rideT: 0, slowT: 0 };
           for (let i = 0; i < 8; i++) { const o = this.get('d', makeDolphin); o.rotation.set(0, 0, 0); const ox = (this.rnd() - 0.5) * 14, oz = (this.rnd() - 0.5) * 18; pod.list.push({ o, ox, oz, ph: this.rnd() * 6.28, sp: 0.9 + this.rnd() * 0.4, px: s[0] + ox, pz: s[1] + oz, y: -1, vy: 0, leap: 0, leapT: 3 + this.rnd() * 12, spin: 0, spinV: 0 }); }
           this.pods.push(pod);
+          if (!da && !fd) this.podT = 150 + this.rnd() * 150;   // (out of their bays a pod is a now-and-then thing: one came up every few seconds)
         }
       }
       if (!this.turtles.length) for (const [tx, tz] of this.tb) if (Math.hypot(tx - focus.x, tz - focus.z) < 1500) {
@@ -612,28 +614,33 @@ export class Wildlife {
       w.o.userData.tail.rotation.x = damp(w.o.userData.tail.rotation.x, tail, 3, dt) + Math.sin(performance.now() * 0.002 + i) * 0.08;
     }
     // dolphins: a pod cruising along. Near a boat that's under way they come over and ride the bow wave,
-    // spinners leaping and turning over beside you, until you stop, floor it or they get bored
+    // spinners leaping and turning over beside you, until you stop, floor it or they get bored — and then they're a treat
+    // again, not company: one pod at a time, five to eight minutes before the next one comes over, and a pod that has
+    // ridden with you swims off and doesn't come back. (Pod after pod joined as the last one left, and a second system
+    // brought four more: a boat had dolphins at the bow 86% of the time off Waiʻanae, 73% anywhere deep; playtest, v75.)
     const P = g.player, boatSp = P.kind === 'boat' ? Math.abs(P.speed) : 0, bfx = Math.sin(P.yaw), bfz = Math.cos(P.yaw);
     const now = performance.now() * 0.001;
+    this.bowCool = Math.max(0, (this.bowCool || 0) - dt);
     for (let i = this.pods.length - 1; i >= 0; i--) {
       const p = this.pods[i]; const d = Math.hypot(p.x - focus.x, p.z - focus.z);
-      if (d > (p.spotted && p.st !== 'ride' ? 1500 : this.forced && this.forced.animal === 'dolphin' ? 4500 : 3000)) { for (const m of p.list) { this.put('d', m.o); } this.pods.splice(i, 1); continue; }
+      const back = p.left && (p.x - focus.x) * bfx + (p.z - focus.z) * bfz < 0;
+      if (d > (p.spotted && p.st !== 'ride' ? 1500 : this.forced && this.forced.animal === 'dolphin' ? 4500 : back ? 600 : 3000)) { for (const m of p.list) { this.put('d', m.o); } this.pods.splice(i, 1); continue; }
       p.cool = Math.max(0, (p.cool || 0) - dt);
       let vx, vz;
       if (p.st === 'ride' && Math.hypot(focus.x + bfx * 5 - p.x, focus.z + bfz * 5 - p.z) > 150) { p.st = 'roam'; p.cool = 90; }   // you jumped away (fast travel, a reset): they stay put
       if (p.st === 'ride') {   // just off the bow, matching the boat
         p.x = focus.x + bfx * 5; p.z = focus.z + bfz * 5; p.yaw = P.yaw; vx = bfx * boatSp; vz = bfz * boatSp; p.rideT -= dt;
         p.slowT = boatSp < 3 ? p.slowT + dt : 0;
-        if (p.rideT < 0 || p.slowT > 4 || boatSp > 46 || P.kind !== 'boat') { p.st = 'roam'; p.cool = 90; p.yaw = P.yaw + (this.rnd() < 0.5 ? -1 : 1) * (0.7 + this.rnd() * 0.5); }
+        if (p.rideT < 0 || p.slowT > 4 || boatSp > 46 || P.kind !== 'boat') { p.st = 'roam'; p.cool = 1e9; p.left = true; this.bowCool = 300 + this.rnd() * 180; p.yaw = P.yaw + (this.rnd() < 0.5 ? -1 : 1) * (0.9 + this.rnd() * 0.5); }
       } else if (p.st === 'join') {   // racing over to the boat
         const tx = focus.x + bfx * 9, tz = focus.z + bfz * 9, dx = tx - p.x, dz = tz - p.z, dl = Math.hypot(dx, dz) || 1, v = Math.min(42, boatSp + 10);
         p.yaw = Math.atan2(dx, dz); vx = dx / dl * v; vz = dz / dl * v; const st = Math.min(dl, v * dt); p.x += dx / dl * st; p.z += dz / dl * st;
-        if (dl < 16) { p.st = 'ride'; p.slowT = 0; if (d < 300) this.saw('bow'); }
-        else if (boatSp < 2 || dl > 1100 || P.kind !== 'boat') { p.st = 'roam'; p.cool = 30; }
+        if (dl < 16) { p.st = 'ride'; p.slowT = 0; if (d < 300) this.saw('bow'); if (!g.save.bowRide) { g.save.bowRide = true; g.addCash(75, 'Dolphin escort'); } }
+        else if (boatSp < 2 || dl > 1100 || P.kind !== 'boat') { p.st = 'roam'; p.cool = 1e9; p.left = true; this.bowCool = Math.max(this.bowCool, 120); }
       } else {
-        vx = Math.sin(p.yaw) * 7; vz = Math.cos(p.yaw) * 7; p.x += vx * dt; p.z += vz * dt;
+        const pv = p.left ? 12 : 7; vx = Math.sin(p.yaw) * pv; vz = Math.cos(p.yaw) * pv; p.x += vx * dt; p.z += vz * dt;   // (a pod that has ridden with you heads off)
         if (H.raw(p.x + Math.sin(p.yaw) * 80, p.z + Math.cos(p.yaw) * 80, false) > -8) p.yaw += dt * 1.2;
-        if (boatSp > 3 && boatSp < 40 && d < 650 && !p.cool && !this.pods.some(q => q !== p && q.st !== 'roam')) { p.st = 'join'; p.rideT = 40 + this.rnd() * 35; }
+        if (boatSp > 3 && boatSp < 40 && d < 650 && !p.cool && !this.bowCool && !this.pods.some(q => q !== p && q.st !== 'roam')) { p.st = 'join'; p.rideT = 35 + this.rnd() * 25; }
       }
       if (d < 380) this.saw('dolphin', p.x, p.z);
       const ride = p.st === 'ride', sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);

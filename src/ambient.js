@@ -1,5 +1,5 @@
 // Living world: airliners and commuter planes on real runways, ships and small craft on the water,
-// dolphins that ride your bow wave, whales that breach near you, and big winter surf on the North Shore.
+// whales that breach near you, and big winter surf on the North Shore. (Dolphins riding your bow wave: npc.js.)
 // Like the car traffic, most of it is around you: small craft within a couple of kilometres of you on any stretch of
 // sea, tour helicopters and light planes passing near you (some at your height when you're flying), recycled as you
 // move and never popping in where you're looking.
@@ -8,7 +8,6 @@ import { lonLatToWorld, disposeDeep, mulberry, damp } from './core.js';
 import { makeContainerShip, updateNavLights, makeTourHeli, addNavLights } from './vehicles/models.js';
 import { makeAirliner, makeTurboprop } from './vehicles/aircraft.js';
 import { makeFishingBoat, makeJetSki, makeOutrigger, makeVoyagingCanoe, makeFerry, makeTugBarge, makeSailboat, makeCatamaran } from './vehicles/craft.js';
-import { makeDolphin } from './vehicles/critters.js';
 
 const W2 = (lon, lat) => lonLatToWorld(lon, lat);
 const dampA = (a, b, k, dt) => { const d = ((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI; return a + d * (1 - Math.exp(-k * dt)); };
@@ -61,7 +60,7 @@ export class Ambient {
     this.apT = new Map(AIRPORTS.map(a => [a.code, 3 + this.rnd() * 15]));
     this.lanes = LANES.map(l => ({ ...l, w: l.pts.map(p => W2(...p)) }));
     this.surf = SURF.map(([lo, la, hd, len, name, season]) => { const [x, z] = W2(lo, la); const a = hd * Math.PI / 180; return { x, z, fx: Math.sin(a), fz: -Math.cos(a), len, name, season, t: this.rnd() * 8, seen: false }; });
-    this.bow = null; this.max = { planes: 6, ships: 9, local: 8, air: 3 }; this.air = [];
+    this.max = { planes: 6, ships: 9, local: 8, air: 3 }; this.air = [];
   }
   setQuality(q) { this.max = { planes: [2, 4, 6, 7][q], ships: [4, 6, 9, 11][q], local: [8, 9, 10, 12][q], air: [2, 3, 3, 4][q] }; }
   // ---------- aircraft ----------
@@ -327,30 +326,9 @@ export class Ambient {
   // ---------- ocean life & surf ----------
   updateSea(dt, focus) {
     const g = this.g, v = g.player, H = g.world.heights;
-    // dolphins join a fast boat in open water and ride the bow wave for a while
-    if (!this.bow) {
-      this.bowT = (this.bowT || 25) - dt;
-      if (this.bowT <= 0) {
-        this.bowT = 20;
-        if (v.kind === 'boat' && v.speed > 9 && v.speed < 30 && H.raw(v.pos.x, v.pos.z, false) < -30 && this.rnd() < 0.35) {
-          const list = []; for (let k = 0; k < 4; k++) { const o = makeDolphin(); this.group.add(o); list.push({ o, side: k % 2 ? 1 : -1, ahead: 6 + k * 2.4, ph: this.rnd() * 6.28 }); }
-          this.bow = { list, t: 40 + this.rnd() * 30 };
-          g.ui.toast('Naiʻa! Spinner dolphins are riding your bow wave');
-          if (!g.save.bowRide) { g.save.bowRide = true; g.addCash(75, 'Dolphin escort'); }
-        }
-      }
-    } else {
-      const b = this.bow; b.t -= dt;
-      const gone = b.t <= 0 || v.kind !== 'boat' || v.speed < 5;
-      const now = performance.now() * 0.001, fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
-      for (const d of b.list) {
-        const ph = now * 3.1 + d.ph, s = Math.sin(ph), lag = gone ? (40 - b.t) * 2 : 0;
-        const ax = v.pos.x + fx * (d.ahead - lag) + fz * d.side * 2.6, az = v.pos.z + fz * (d.ahead - lag) - fx * d.side * 2.6;
-        d.o.position.set(ax, s * 1.4 - 0.6, az); d.o.rotation.set(-Math.cos(ph) * 0.8, v.yaw, 0, 'YXZ');
-        if (s > 0.6 && Math.random() < dt * 4) g.fx.emit('spray', ax, 0.2, az, 0, 2, 0, 2, 0.5);
-      }
-      if (gone && b.t < -6 || v.kind !== 'boat') { for (const d of b.list) { this.group.remove(d.o); disposeDeep(d.o); } this.bow = null; }
-    }
+    // (the bow-riding dolphins are the Wildlife pods' own: npc.js. There were two of them — this one, four dolphins
+    // that came every minute or so in any deep water, and the pods — and between them a boat had dolphins at the bow
+    // three quarters of the time; playtest, v75.)
     // North Shore and other winter breaks: sets of big waves rolling in and breaking white
     const winter = g.world.sky.winter !== false;
     for (const s of this.surf) {
