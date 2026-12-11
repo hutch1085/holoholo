@@ -25,10 +25,14 @@ class Vehicle {
   up(k) { const u = this.g.upgrades[this.kind] || {}; return u[k] || 0; }
   // the Garage ride's feel (garage.js stats; 1 = Bo's own)
   get R() { return this.ride || NO_RIDE; }
+  // v77, boost: faster, harder and a little longer (a full tank 5 → 6¼ s), and the speed it built doesn't vanish the
+  // moment it runs out — the ride coasts down over a few seconds (coastT) instead of hitting a wall at 3–4 g. A full tank
+  // from flat out on the bike was worth 56 m of road; now 180. (Playtest: "make things go even faster".)
   boostTick(dt, want) {
     const cap = 1 + this.up('boost') * 0.3;
     this.boosting = want && this.boost > 0.02;
-    if (this.boosting) this.boost -= dt * 0.2 / cap; else this.boost = Math.min(1, this.boost + dt * 0.075);
+    if (this.boosting) this.boost -= dt * 0.16 / cap; else this.boost = Math.min(1, this.boost + dt * 0.075);
+    this.coastT = this.boosting ? 3 : Math.max(0, (this.coastT || 0) - dt);
   }
   // helicopter high cruise: well above the terrain with clear air ahead, a long overland leg can cruise (and time-lapse) too
   checkHigh(dt) {
@@ -75,7 +79,7 @@ export class Bike extends Vehicle {
     this.roadName = this.onRoad ? g.roadName(this.road) : '';
     this.surface = this.onRoad ? 0 : 1;
     this.boostTick(dt, I.boost && I.throttle > 0.1);
-    let top = (this.boosting ? 56 : 44) * eng * this.R.speed * (this.onRoad ? 1 : this.R.off);
+    let top = (this.boosting ? 72 : 44) * eng * this.R.speed * (this.onRoad ? 1 : this.R.off);   // (boost: 98 → 161 mph top; was 125)
     // the carnival crowd: slow among the booths (17 mph) (a new player's first press of W did 58 mph through the people)
     const PU = g.world.punahou; if (PU && PU.crowd(this.pos.x, this.pos.z)) { top = Math.min(top, 7.5); if (!g.save.crowdHint && Math.abs(this.speed) > 7) { g.save.crowdHint = true; g.ui.toast('Carnival crowd — take it slow till you\'re out the gate'); } }
     const R = this.R;
@@ -83,13 +87,13 @@ export class Bike extends Vehicle {
     const fx = this.fx, fz = this.fz;
     if (!this.air) {
       const tight = I.tight || 0;   // stick hard sideways: hold U-turn pace (throttle fades out above ~4 m/s, brakes above 7)
-      if (I.throttle > 0) a += (this.boosting ? 24 : 14.5) * eng * R.accel * I.throttle * (1 - tight * clamp((this.speed - 4) / 3, 0, 1)) * Math.max(0, 1 - Math.max(0, this.speed) / top);
+      if (I.throttle > 0) a += (this.boosting ? 34 : 14.5) * eng * R.accel * I.throttle * (1 - tight * clamp((this.speed - 4) / 3, 0, 1)) * Math.max(0, 1 - Math.max(0, this.speed) / top);
       if (tight > 0 && this.speed > 7) a -= tight * Math.min(8, (this.speed - 7) * 1.5);
       if (I.brake > 0) a -= this.speed > 0.5 ? 30 * I.brake : (this.speed > -8 ? 9 * I.brake : 0);
       if (I.handbrake) a -= Math.sign(this.speed) * Math.min(20, sp * 4);
       if (I.hold) a -= Math.sign(this.speed) * Math.min(9, sp * 2.5);   // one-stick: let go and the bike pulls up
       a -= Math.sign(this.speed) * (this.onRoad ? 0.45 : 2.2 * (R.off > 0.8 ? 0.45 : 1)) + this.speed * 0.02;   // (the trail bike barely notices the dirt)
-      if (this.speed > top) a -= (this.speed - top) * 1.4;
+      if (this.speed > top) a -= (this.speed - top) * (this.coastT > 0 && top > 20 ? 0.45 : 1.4);   // (after a boost: coast down; the carnival crowd's 17 mph still bites)
       const hf = g.groundAt(this.pos.x + fx * 2, this.pos.z + fz * 2, this.pos.y, null, this.sDir), hb = g.groundAt(this.pos.x - fx * 2, this.pos.z - fz * 2, this.pos.y, null, this.sDir);
       a -= 9.8 * clamp((hf - hb) / 4, -0.8, 0.8) * 0.55;
     }
@@ -355,8 +359,8 @@ export class Heli extends Vehicle {
     let vf = this.vel.x * fx + this.vel.z * fz, vs = this.vel.x * fz - this.vel.z * fx;
     const open = (this.checkOpen(dt) && this.pos.y > (this.cruise > 0.05 ? 45 : 70)) || this.checkHigh(dt);
     if (open && pin > 0.3) this.cruise = Math.min(1, this.cruise + dt * 0.35); else this.cruise = Math.max(0, this.cruise - dt * (open ? 0.6 : 1.8));
-    const R = this.R, maxF = (this.boosting ? 95 : 70) * eng * R.speed + this.cruise * 44;
-    const acc = (this.boosting ? 28 : 18) * eng * R.accel + this.cruise * 10;
+    const R = this.R, maxF = (this.boosting ? 125 : 70) * eng * R.speed + this.cruise * 44;   // (boost: 157 → 280 mph; was 213)
+    const acc = (this.boosting ? 40 : 18) * eng * R.accel + this.cruise * 10;
     const canMove = !this.landed || lift > 0;
     if (canMove) vf += pin * acc * dt;
     vf -= vf * (acc / maxF) * dt;
@@ -545,15 +549,15 @@ export class Boat extends Vehicle {
     const open = this.checkOpen(dt), lane = !open && this.checkLane(dt);
     this.coastal = lane;   // cruising a clear lane along a coast: a gentler time-lapse (game.js)
     if ((open || lane) && I.throttle > 0.5 && this.speed > 25) this.cruise = Math.min(1, this.cruise + dt * 0.3); else this.cruise = Math.max(0, this.cruise - dt * (open || lane ? 0.6 : 2));
-    // boost: 30 → 52 m/s (67 → 116 mph) and a hard shove — it used to add only 8 m/s and felt like nothing happened
-    const R = this.R, top = (this.boosting ? 52 : 30) * eng * R.speed + this.cruise * 14;
+    // boost: 30 → 70 m/s (67 → 157 mph; was 52) and a hard shove — it used to add only 8 m/s and felt like nothing happened
+    const R = this.R, top = (this.boosting ? 70 : 30) * eng * R.speed + this.cruise * 14;
     let a = 0; const sp = Math.abs(this.speed);
-    if (I.throttle > 0) a += ((this.boosting ? 27 : 11) * eng * R.accel + this.cruise * 4) * I.throttle * Math.max(0, 1 - Math.max(0, this.speed) / top);
+    if (I.throttle > 0) a += ((this.boosting ? 38 : 11) * eng * R.accel + this.cruise * 4) * I.throttle * Math.max(0, 1 - Math.max(0, this.speed) / top);
     if (I.brake > 0) a -= this.speed > 0.5 ? 13 * I.brake : (this.speed > -7 ? 5 * I.brake : 0);
     if (I.hold) a -= Math.sign(this.speed) * Math.min(6, Math.abs(this.speed) * 1.6);   // one-stick: let go and the boat backs off to a stop
     if (I.tight > 0 && this.speed > 8) a -= I.tight * Math.min(4, (this.speed - 8) * 0.8);   // hard over: come off the plane and come round
     a -= this.speed * 0.03 + Math.sign(this.speed) * 0.25;
-    if (this.speed > top) a -= (this.speed - top) * 0.9;
+    if (this.speed > top) a -= (this.speed - top) * (this.coastT > 0 ? 0.35 : 0.9);   // (after a boost: coast down off the plane)
     if (this.air) a = 0;
     this.speed += a * dt;
     const turn = I.steer * 1.6 * hand * R.handle * Math.min(1, sp / 5) / (1 + sp / 32);

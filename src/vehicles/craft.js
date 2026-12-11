@@ -133,17 +133,42 @@ function paddler(shirt, skinC, hairC, side) {
   return g;
 }
 
-// ---------- six-seat outrigger canoe (waʻa): slender hull, ama on the left, two curved ʻiako
+// ---------- six-seat outrigger canoe (waʻa, OC6), v77: a long slender hull whose ends sweep up into the manu, a thin dark
+// rub rail with a pin-stripe under it, covered bow and stern decks and the open middle where the six sit; the ama out on
+// the left (port: +x when the bow is +z — it was on the right), held by two arched ʻiako lashed at the gunwale and the ama.
+// Shared by the canoes out paddling, the beach-boy canoes pulled up on the sand and the club racks (waaBody).
+const WAA = { L: 13.6, B: 0.58, sheer: 0.36, D: 0.24, bowRise: 0.1, keelRise: 0.16, stern: 0.04, e: 1.6, manu: 0.34 };
+const waaSheer = (z) => { const t = (z + WAA.L / 2) / WAA.L; return WAA.sheer + WAA.bowRise * Math.pow(Math.max(0, (t - 0.45) / 0.55), 2) + WAA.manu * (Math.pow(Math.max(0, (t - 0.8) / 0.2), 2) + Math.pow(Math.max(0, (0.2 - t) / 0.2), 2)); };
+export const WAA_IAKO = [2.3, -1.55], WAA_AMA_X = 2.55;
+export function waaBody(c = '#c0392b', { ama: amaC = null, deck: deckC = '#efe8d8', stripe = '#f4efe2' } = {}) {
+  const B = new Body({ crease: Math.PI / 5 }), paint = hx(c), dark = hx('#151617'), cock = hx('#232528'), deck = hx(deckC), pin = hx(stripe), wood = hx('#7a5634'), rope = hx('#d9c9a0');
+  const lit = new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.18), amaCol = hx(amaC || ('#' + lit.getHexString()));
+  B.add(hullGeo({ ...WAA, n: 46, seg: 14 }), { colFn: (x, y, z, l, nx, ny) => {
+    const sh = waaSheer(z);
+    if (ny > 0.62 && y > sh - 0.06) return { col: Math.abs(z) < 4.95 ? cock : deck };   // the open middle; covered ends
+    if (y > sh - 0.055) return { col: dark };                                              // rub rail
+    if (y > sh - 0.125 && y < sh - 0.095) return { col: pin };                             // pin-stripe
+    return { col: paint };
+  } });
+  // seat 1's and seat 6's coaming: a lip round the open middle
+  for (const s of [-1, 1]) B.add(tube([V(-0.2, waaSheer(s * 4.95) + 0.02, s * 4.95), V(0.2, waaSheer(s * 4.95) + 0.02, s * 4.95)], [0.025, 0.025], { seg: 5, step: 0.2, capRings: 1 }), { col: dark });
+  // the ama: a slim float, its nose lifted, on the left
+  const a = hullGeo({ L: 6.6, B: 0.3, sheer: 0.17, D: 0.12, bowRise: 0.14, keelRise: 0.35, stern: 0.04, e: 1.8, n: 24, seg: 10, manu: 0.06 }); a.translate(WAA_AMA_X, 0, 0.45);
+  B.add(a, { colFn: (x, y) => ({ col: y > 0.15 ? hx('#2a2b2d') : amaCol }) });
+  // the two ʻiako: across the hull from the far gunwale, up in an arch and down onto the ama, lashed at both ends
+  for (const z of WAA_IAKO) {
+    const y0 = waaSheer(z);
+    B.add(tube([V(-0.36, y0 + 0.05, z), V(0.3, y0 + 0.08, z), V(0.95, y0 + 0.25, z), V(1.75, y0 + 0.22, z), V(2.35, 0.36, z), V(WAA_AMA_X, 0.2, z)], [0.06, 0.06, 0.055, 0.05, 0.046, 0.045], { seg: 7, step: 0.12, capRings: 1 }), { col: wood });
+    for (const [x, y, r] of [[-0.3, y0 + 0.05, 0.075], [0.3, y0 + 0.08, 0.075], [WAA_AMA_X, 0.24, 0.07]]) B.add(tube([V(x - 0.06, y, z), V(x + 0.06, y, z)], [r, r], { seg: 7, step: 0.12, capRings: 1 }), { col: rope });
+  }
+  return B;
+}
 export function makeOutrigger(c = '#c0392b') {
-  const B = new Body({ crease: Math.PI / 5 }), paint = hx(c), ama = hx('#f4ede0'), wood = hx('#8a6a45'), dark = hx('#2a2a2a');
-  B.add(hullGeo({ L: 13.5, B: 0.6, sheer: 0.42, D: 0.3, bowRise: 0.22, keelRise: 0.2, stern: 0.05, e: 1.8, n: 34, seg: 12, manu: 0.15 }), { colFn: (x, y) => ({ col: y > 0.36 ? dark : paint }) });
-  const a = hullGeo({ L: 6.4, B: 0.32, sheer: 0.2, D: 0.12, bowRise: 0.12, stern: 0.05, e: 2, n: 18, seg: 10 }); a.translate(-2.5, 0, 0.4); B.add(a, { col: ama });
-  for (const z of [2.6, -1.8]) B.add(tube([V(0, 0.48, z), V(-1.2, 0.72, z), V(-2.3, 0.55, z + 0.1), V(-2.5, 0.25, z + 0.1)], [0.05, 0.05, 0.045, 0.04], { seg: 6, step: 0.3 }), { col: wood });
-  const g = new THREE.Group(); g.add(new THREE.Mesh(B.build(), lam()));
+  const g = new THREE.Group(); g.add(new THREE.Mesh(waaBody(c).build(), lam()));
   const skins = ['#8d5524', '#c68642', '#e0ac69', '#a86b3c'], shirts = ['#f4f1de', '#1d3557', '#e63946', '#2a9d8f', '#ffd60a', '#ff70a6'], hair = ['#120d0a', '#2b1a12', '#3b2a1a'];
   const paddles = [];
-  for (let i = 0; i < 6; i++) { const p = paddler(shirts[i], skins[i % 4], hair[i % 3], i % 2 ? 1 : -1); p.position.set(0, 0.22, 5.0 - i * 1.85); g.add(p); paddles.push(p.userData.pad); }
-  g.userData.paddles = paddles; g.userData.len = 13.5; g.userData.beam = 3;
+  for (let i = 0; i < 6; i++) { const p = paddler(shirts[i], skins[i % 4], hair[i % 3], i % 2 ? -1 : 1); p.position.set(0, 0.2, 5.0 - i * 1.85); g.add(p); paddles.push(p.userData.pad); }
+  g.userData.paddles = paddles; g.userData.len = 13.6; g.userData.beam = 3.2;
   return g;
 }
 

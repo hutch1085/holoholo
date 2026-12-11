@@ -64,7 +64,7 @@ export class ChaseCam {
     const look = tgt.clone(); if (v.kind !== 'heli') { look.x += Math.sin(v.yaw) * 2; look.z += Math.cos(v.yaw) * 2; }
     this.cam.lookAt(look);
     const sp = v.kmh ? v.kmh() : 0;
-    const fov = (this.cam.aspect < 1 ? 74 : 60) + Math.min(16, sp / 14) + (v.cruise || 0) * 14 + (v.boosting ? 4 : 0) + this.extraFov;
+    const fov = (this.cam.aspect < 1 ? 74 : 60) + Math.min(16, sp / 14) + (v.cruise || 0) * 14 + (v.boosting ? 8 : 0) + this.extraFov;
     this.fov = damp(this.fov, fov, 3, dt);
     if (Math.abs(this.cam.fov - this.fov) > 0.05) { this.cam.fov = this.fov; this.cam.updateProjectionMatrix(); }
     // a phone held upright: the vehicle sits lower on the screen, so a card in the middle (a lesson, Tutu's call) covers

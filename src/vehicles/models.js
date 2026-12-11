@@ -587,14 +587,6 @@ export function makeJetSki(c = '#ffd60a') {
   g.userData.len = 3.2; g.userData.beam = 1.2;
   return g;
 }
-// six-person outrigger canoe (waʻa), ama on the left
-export function makeOutrigger(c = '#c0392b') {
-  const g = baked([[L(c), [tg(box(0.62, 0.55, 13.5), 0, 0.2, 0)]], [L('#f4ede0'), [tg(box(0.25, 0.3, 6.5), -2.4, 0.05, 0.4)]], [L('#8a6a45'), [tg(box(2.6, 0.08, 0.1), -1.25, 0.5, 2.6), tg(box(2.6, 0.08, 0.1), -1.25, 0.5, -1.8)]]]);
-  const paddlers = []; const skins = ['#8d5524', '#c68642', '#e0ac69'], shirts = ['#f4f1de', '#1d3557', '#e63946', '#2a9d8f', '#ffd60a', '#ff70a6'];
-  for (let i = 0; i < 6; i++) { const p = new THREE.Group(); p.add(mesh(box(0.42, 0.62, 0.26), L(shirts[i]), 0, 0.85, 0)); p.add(mesh(new THREE.SphereGeometry(0.15, 8, 6), L(skins[i % 3]), 0, 1.33, 0)); const pad = mesh(box(0.06, 1.5, 0.18), L('#5a3d1e'), i % 2 ? 0.35 : -0.35, 0.55, 0.25); p.add(pad); p.position.set(0, 0, 5.2 - i * 2.05); g.add(p); paddlers.push(pad); }
-  g.userData.paddles = paddlers; g.userData.len = 13.5; g.userData.beam = 3;
-  return g;
-}
 // double-hulled voyaging canoe (waʻa kaulua) with crab-claw sails
 export function makeVoyagingCanoe() {
   const hulls = [], deck = [], rig = [];

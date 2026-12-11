@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { VB, PROP_MAT, S, lifeguardTower, decalMaterial } from './props.js';
 import { lonLatToWorld, mulberry, disposeDeep } from '../core.js';
 import { makeCatamaran } from '../vehicles/craft.js';
-import { makeOutrigger } from '../vehicles/models.js';
+import { makeOutrigger, waaBody } from '../vehicles/craft.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const NEAR = 2500, FAR = 3200, CENTER = [-157.8300, 21.2760];
@@ -149,11 +149,8 @@ export class Waikiki {
         const tx = -s0.nz, tz = s0.nx, ox = s0.x + tx * (i - (n - 1) / 2) * 4.5 - s0.nx * 9, oz = s0.z + tz * (i - (n - 1) / 2) * 4.5 - s0.nz * 9;
         if (H.land(ox, oz) !== 1) continue;
         vb.push(ox, H.h(ox, oz), oz, Math.atan2(s0.nx, s0.nz) + (r() - 0.5) * 0.12);
-        const c = S('paint', CANOE_COL[(i * 3) % CANOE_COL.length]);
-        vb.box(0.62, 0.55, 11.5, 0, 0.32, 0, c); vb.cone(0.31, 1.2, 0, 0.32, 6.3, c, 4, Math.PI / 2); vb.cone(0.31, 1.0, 0, 0.32, -6.2, c, 4, -Math.PI / 2);
-        vb.box(0.66, 0.08, 11.6, 0, 0.62, 0, S('wood', '#6b4a2b'));                                          // gunwale
-        vb.box(0.26, 0.24, 6.2, -2.4, 0.14, 0.4, S('paint', '#efe6d2'));                                       // ama
-        for (const z of [2.4, -1.6]) vb.rod([0, 0.66, z], [-2.4, 0.3, z + 0.2], 0.05, S('wood', '#8a6a45'), 4);   // ʻiako
+        // the six-seater on its keel, heeled a touch onto its ama (v77: a box with a cone at each end)
+        vb.geo(waaBody(CANOE_COL[(i * 3) % CANOE_COL.length]).build(), '#ffffff', new THREE.Matrix4().makeRotationZ(-0.052).setPosition(0, 0.25, 0), true);
         vb.pop();
       }
     }
@@ -182,7 +179,7 @@ export class Waikiki {
     }
     // two canoes out paddling
     const line = (a, b, o, sp, u) => { const A = lonLatToWorld(a[0], a[1]), B = lonLatToWorld(b[0], b[1]); g.add(o); return { o, A, B, u, sp, L: Math.hypot(B[0] - A[0], B[1] - A[1]) }; };
-    this.paddlers = PADDLE.map(([a, b], i) => line(a, b, bake(makeOutrigger(CANOE_COL[i * 2])), 2.6, i * 0.45));
+    this.paddlers = PADDLE.map(([a, b], i) => line(a, b, makeOutrigger(CANOE_COL[i * 2]), 2.6, i * 0.45));   // (v77: the real canoe, paddles in time; it was baked boxes)
     for (const [i, [a, b]] of SUPS.entries()) this.paddlers.push(line(a, b, rider(['#ff70a6', '#ffd166', '#06d6a0'][i], ['#ffffff', '#ef476f', '#118ab2'][i], false), 1.1, i * 0.3));
     for (const [i, [a, b]] of SAILS.entries()) { const o = bake(makeCatamaran(), THREE.DoubleSide); this.paddlers.push(line(a, b, o, 4.2, i * 0.5)); }
     // breaking waves: white water that peels toward the beach and fades, a new set every few seconds at each break
@@ -298,6 +295,7 @@ export class Waikiki {
         p.u = (p.u + dt * p.sp / p.L) % 2; const k = p.u < 1 ? p.u : 2 - p.u, dir = p.u < 1 ? 1 : -1;
         const x = p.A[0] + (p.B[0] - p.A[0]) * k, z = p.A[1] + (p.B[1] - p.A[1]) * k;
         p.o.position.set(x, 0.05 + Math.sin(now * 1.3) * 0.05, z); p.o.rotation.y = Math.atan2((p.B[0] - p.A[0]) * dir, (p.B[1] - p.A[1]) * dir);
+        const pd = p.o.userData.paddles; if (pd) for (let k = 0; k < pd.length; k++) pd[k].rotation.x = Math.sin(now * 3.2 + (k % 2) * 0.4) * 0.8;
       }
     }
   }

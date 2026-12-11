@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { ENV } from './env.js';
 import { carGeo } from '../vehicles/cars.js';
+import { waaBody } from '../vehicles/craft.js';
 
 const UP = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _n = new THREE.Vector3(), _c = new THREE.Color(), _hsl = {};
 export const rng = (seed) => { let s = (seed >>> 0) || 1; return () => ((s = Math.imul(s ^ (s >>> 15), 2246822519) + 0x9e3779b9 >>> 0) / 4294967296); };
@@ -513,8 +514,8 @@ export function slippers(vb, n = 3, r = rng(10)) { for (let k = 0; k < n; k++) f
 // a waʻa (outrigger canoe) on a rack: hull, ama (float) and the two ʻiako booms
 export function canoeRack(vb, col = '#2d2d2d') {
   for (const x of [-2.6, 2.6]) { vb.box(0.1, 0.9, 0.1, x, 0.45, -0.5, WOOD2); vb.box(0.1, 0.9, 0.1, x, 0.45, 0.5, WOOD2); vb.box(0.1, 0.1, 1.2, x, 0.9, 0, WOOD2); }
-  vb.ball(1, 0, 1.18, 0, col, 6.8, 0.32, 0.3, 14, 6); vb.box(13, 0.06, 0.32, 0, 1.45, 0, '#c9a227');
-  vb.ball(1, 0, 1.3, 2.0, '#e9e2d0', 3.2, 0.12, 0.12, 10, 4); for (const x of [-1.2, 1.2]) vb.rod([x, 1.45, 0], [x, 1.42, 2.0], 0.05, '#c9a227');
+  // the club's six-seater on the rack, along x, the ama out on -z (v77: it was a long ball with a box on it)
+  vb.geo(waaBody(col, { deck: '#e9e2d0' }).build(), '#ffffff', new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(0, 1.2, 0), true);
 }
 // a lei stand: a table under a canopy with a rack of lei hanging in loops (the lei themselves are strung separately)
 export function leiStand(vb, col = '#f2e8cf') { canopy(vb, 3, 2.4, col, 2.3); vb.box(2.6, 0.06, 0.9, 0, 0.82, 0.55, S('canvas', '#f6f1e7')); for (const x of [-1.2, 1.2]) vb.box(0.06, 0.82, 0.8, x, 0.41, 0.55, WOOD2); vb.box(2.8, 0.05, 0.05, 0, 1.95, -0.6, WOOD2); for (const x of [-1.35, 1.35]) vb.box(0.05, 1.95, 0.05, x, 0.98, -0.6, WOOD2); }
