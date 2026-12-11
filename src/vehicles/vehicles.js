@@ -280,7 +280,7 @@ export class Heli extends Vehicle {
     const g = this.g, H = g.world.heights;
     const pad = g.world.sites && g.world.sites.padNear(x, z, 9), gy = Math.max(H.h(x, z), g.world.buildings.roofAt(x, z), pad ? pad.top : -1e9, 0.4);
     this.pos.set(x, gy + air, z); this.vel.set(0, 0, 0); this.vy = 0; this.yaw = yaw; this.crashT = 0; this.landed = air < 0.5; this.cruise = 0;
-    this.autoLand = false; this.liftOffT = 0; this.padPull = null; this.padIn = false;   // (a crash mid-landing used to come back still landing)
+    this.autoLand = false; this.liftOffT = 0; this.padPull = null; this.padIn = false; this.tFloor = null;   // (a crash mid-landing used to come back still landing)
     this.obj.rotation.set(0, yaw, 0); this.setSafe(); this.bucket.x = x; this.bucket.y = this.pos.y - 14; this.bucket.z = z; this.sync(0);
   }
   hspeed() { return Math.hypot(this.vel.x, this.vel.z); }
@@ -290,6 +290,7 @@ export class Heli extends Vehicle {
     const g = this.g, H = g.world.heights, B = g.world.buildings, sp = this.hspeed(), LT = this.landTarget; this.landTarget = null;
     this.climbNeed = 0;
     if (LT && !this.landed && sp < 9 && Math.hypot(LT.x - this.pos.x, LT.z - this.pos.z) < LT.r) this.autoLand = true;
+    if (this.landed || this.autoLand) this.tFloor = null;   // (from the ground up, or after a landing called off: no old height to come down from)
     if (this.landed && !this.autoLand) { if (I.pitch > 0.3 || this.takeOff) { this.takeOff = false; this.liftOffT = 1.4; } else return 0; }
     if (this.liftOffT > 0) { this.liftOffT -= dt; return 1; }
     this.padPull = null;
@@ -307,15 +308,24 @@ export class Heli extends Vehicle {
         return this.alt > 40 ? -0.8 : this.alt > 10 ? -0.5 : -0.3;
       }
     }
+    // Over mountains (v78): look further ahead (12 s, was 8), and a little to each side for a ridge crossed at an angle,
+    // and come down slowly once it's behind you. Each peak used to drop out of the 8 s window as soon as it was passed and
+    // the next one come into it: down into every valley and up the next ridge — 13 ups and downs a minute along the
+    // Koʻolau crest, 23 boosting (playtest: "a little crazy with all the ups and downs").
     const ahead = Math.max(sp, 30 * Math.max(0, I.pitch)), fx = this.fx, fz = this.fz;
     let top = Math.max(0, H.h(this.pos.x, this.pos.z));
-    for (const t of [1, 2.5, 4, 6, 8]) {
-      const x = this.pos.x + fx * ahead * t, z = this.pos.z + fz * ahead * t;
-      let h = Math.max(0, H.h(x, z));
-      const c = B && B.collide(x, z, 12); if (c && c.top > h) h = c.top;
-      const wt = g.world.windfarms ? g.world.windfarms.topNear(x, z, 40) : -1e9; if (wt > h) h = wt;   // a wind farm's rotors
-      if (h > top) top = h;
-      this.climbNeed = Math.max(this.climbNeed, (h + 35 - this.pos.y) / t);
+    for (const t of [0.5, 1, 1.75, 2.5, 3.25, 4, 5, 6, 7, 8, 10, 12]) {
+      const cx = this.pos.x + fx * ahead * t, cz = this.pos.z + fz * ahead * t, lat = Math.min(70, 12 + ahead * t * 0.06);
+      for (const s of [0, -1, 1]) {
+        const x = cx + fz * lat * s, z = cz - fx * lat * s;
+        let h = Math.max(0, H.h(x, z));
+        if (!s) {
+          const c = B && B.collide(x, z, 12); if (c && c.top > h) h = c.top;
+          const wt = g.world.windfarms ? g.world.windfarms.topNear(x, z, 40) : -1e9; if (wt > h) h = wt;   // a wind farm's rotors
+          this.climbNeed = Math.max(this.climbNeed, (h + 35 - this.pos.y) / t);
+        }
+        if (h > top) top = h;
+      }
     }
     let target = top + 45 + Math.min(120, Math.max(0, sp - 15) * 1.6);
     // a long leg with the stick held right forward: climb to cruising height. The cruise and its time-lapse want clear air
@@ -326,12 +336,16 @@ export class Heli extends Vehicle {
       let hi = top; for (let d = 600; d <= 2400; d += 600) hi = Math.max(hi, H.h(this.pos.x + fx * d, this.pos.z + fz * d));
       target = Math.max(target, hi + 250);
     }
+    // up at once (the controller sets the pace), down gently: a few seconds' lag, no faster than 10 m/s
+    const fl = this.tFloor;
+    this.tFloor = fl == null || target >= fl ? target : fl - Math.min(10, Math.max(1.5, (fl - target) / 6)) * dt;
+    target = this.tFloor;
     // a job that needs you low (bucket in the sea, winching a hiker): hover that high over the ground below instead
     const HV = this.hover; this.hover = null;
     if (HV && (!HV.r || Math.hypot(HV.x - this.pos.x, HV.z - this.pos.z) < HV.r) && (!HV.water || H.isWater(this.pos.x, this.pos.z) || lakeAt(g, this.pos.x, this.pos.z))) {
       const lkH = HV.water ? lakeAt(g, this.pos.x, this.pos.z) : null;   // over a reservoir: its surface, not its bed
       const below = lkH ? lkH.level : Math.max(0, H.h(this.pos.x, this.pos.z)), near = Math.max(below, H.h(this.pos.x + fx * sp * 1.5, this.pos.z + fz * sp * 1.5));
-      target = Math.max(below + HV.agl, near + Math.min(HV.agl, 10));
+      target = Math.max(below + HV.agl, near + Math.min(HV.agl, 10)); this.tFloor = null;   // (a job's hover height is exact)
     }
     return clamp((target - this.pos.y) * 0.07 - this.vy * 0.1, -0.7, 1);
   }
