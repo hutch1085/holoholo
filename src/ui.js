@@ -212,7 +212,7 @@ export class UI {
     if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) { $('#banner').classList.remove('on'); if (this.locResume) { $('#loc').classList.add('on'); this.locT = this.locResume; this.locResume = 0; } } }
     if (this.locT > 0) { this.locT -= dt; if (this.locT <= 0) $('#loc').classList.remove('on'); }
     if (this.sightT > 0) { this.sightT -= dt; if (this.sightT <= 0) { $('#sight').classList.remove('on'); document.body.classList.remove('sightOn'); } }
-    // a call or landmark card over the action prompt (on a phone held upright, "Talk to Cousin Kekoa" sat on top of Tutu's
+    // a call or landmark card over the action prompt (on a phone held upright, "Talk to Cousin Sophia" sat on top of Tutu's
     // call): on touch the prompt steps aside while the card is up — the yellow button still says TALK — and with a keyboard,
     // where the prompt shows the key, the card goes
     this.ovlT = (this.ovlT || 0) - dt;
@@ -536,7 +536,7 @@ export class UI {
   }
   // a line of family chatter over the radio, shown in the mission panel
   // every word of a card must show: drop the picture, then go smaller, then let the whole card scroll with its buttons
-  // kept in reach — before anything is cut off (at 1280×720 Kekoa's first lines stopped mid-sentence, with where to go in
+  // kept in reach — before anything is cut off (at 1280×720 Sophia's first lines stopped mid-sentence, with where to go in
   // the hidden half; the chapter card hid its "Next" line; on a phone the cut came even sooner)
   fitCard(ov) {
     const c = ov && ov.querySelector('.card'); if (!c) return;

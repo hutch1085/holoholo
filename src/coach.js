@@ -63,7 +63,7 @@ function appLine(E) {
 // practice: a step only the replay from How to play has (a first ride is just go, steer, find the story and talk).
 // info steps are things to know rather than do: they wait for Next (or move on by themselves after autoNext seconds).
 const DO_IT = { touch: 'the yellow button', key: 'E', pad: 'A' };
-// who the pink beam leads to right now ("Cousin Kekoa" at the start)
+// who the pink beam leads to right now ("Cousin Sophia" at the start)
 const storyWho = (C) => { const sp = C.M.storySpot, ch = sp && C.M.chars[sp.giver]; return ch ? ch.name : ''; };
 const LESSONS = {
   ride: {
@@ -387,7 +387,7 @@ export class Coach {
     const b = this.blocked(step);
     if (b && b !== 'call') { this.el.classList.remove('on'); document.body.classList.remove('coachOn'); return; }
     // while a phone call has the top of the screen the card steps aside, but what you do still counts (riding up to
-    // Kekoa during Tutu's call used to leave the card asking you to, 13 s later)
+    // Sophia during Tutu's call used to leave the card asking you to, 13 s later)
     this.hidden = b === 'call';
     if (this.hidden) { this.el.classList.remove('on'); document.body.classList.remove('coachOn'); }
     this.lessonT += dt;

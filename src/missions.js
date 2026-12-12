@@ -179,7 +179,7 @@ export class Missions {
     const g = this.g, H = g.world.heights, m = s.missions[0];
     if (!s.snapped && this.regionReady(m.at[0], m.at[1])) { const r = m.nosnap ? null : g.findRoad(m.at[0], m.at[1]); if (r && Math.hypot(r.x - m.at[0], r.z - m.at[1]) < 900) s.pos = [r.x, r.z]; s.snapped = true; }
     s.y = Math.max(0, H.h(s.pos[0], s.pos[1]));
-    // a chapter can stand its storyteller somewhere particular (Kekoa at the malasada booth), facing the beam
+    // a chapter can stand its storyteller somewhere particular (Sophia at the malasada booth), facing the beam
     const np = m.npcAt; s.npc.position.set(np ? np[0] : s.pos[0] + 2.5, np ? Math.max(0, H.h(np[0], np[1])) : s.y, np ? np[1] : s.pos[1] + 2.5);
     if (np) s.npc.rotation.y = Math.atan2(s.pos[0] - np[0], s.pos[1] - np[1]);
     s.beam.position.set(s.pos[0], s.y, s.pos[1]);
@@ -279,7 +279,7 @@ export class Missions {
     if (m.story && !m.finale && g.save.settings.timeFlow) {
       const S = g.world.sky, h = S.hour;
       // (except a first Chapter 1 in the afternoon light it opens in: a new player's Carnival is set at 1¼ hours before
-      // sunset and that chapter's clock all but stops — main.js, game.js — but Kekoa's "Shoots, let's go" jumped them
+      // sunset and that chapter's clock all but stops — main.js, game.js — but Sophia's "Shoots, let's go" jumped them
       // to "Next morning…" at 7:49 AM, a minute into the game)
       const opening = m.id === 'st_p' && !g.save.missions.st_p && h > S.sunrise + 0.2 && h < S.sunset - 0.5;
       if (!opening && (h < S.sunrise + 0.2 || h > S.sunset - 3)) { S.hour = S.at('morning'); g.ui.toast('Next morning…'); }

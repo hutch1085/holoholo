@@ -620,7 +620,7 @@ export class Game {
       this.save.intro = true; this.persist();
       const ch = M.chars.s_tutu || M.chars[sp.giver];
       if (ch && !Object.keys(this.save.missions || {}).length && sp.missions[0] && sp.missions[0].chapter === 0)
-        this.ui.call(ch, "Eh, {name|my baby}! Dis your Tutu. You at da Punahou Carnival? Good — eat one malasada fo' me. Your cousin Kekoa stay working da malasada booth. Go find him — I get one big favor for ask you two.", this.save.settings.guide !== false ? 'Kekoa is by the pink beam at the malasada booth, just up Chamberlain Drive' : '');
+        this.ui.call(ch, "Eh, {name|my baby}! Dis your Tutu. You at da Punahou Carnival? Good — eat one malasada fo' me. Your cousin Sophia stay working da malasada booth. Go find her — I get one big favor for ask you two.", this.save.settings.guide !== false ? 'Sophia is by the pink beam at the malasada booth, just up Chamberlain Drive' : '');
     }
     if (Math.random() < 0.2) this.persist();
   }

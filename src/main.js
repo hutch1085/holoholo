@@ -263,7 +263,7 @@ function startGame() {
   // a story chapter cut short last time (the page closed on a phone, a crash, a reload): offer to carry on from the last stop
   { const C = game.save.ckpt, cm = C && game.storyOn && game.missions.byId.get(C.id);   // (not in free roam)
     if (cm && game.missions.checkpointFor(cm)) setTimeout(() => { if (game.missions.active || game.menu > 0 || game.titleOn) return; game.ui.resumeOffer(cm, cm.legs[C.leg], C.leg, () => game.missions.start(cm)); }, game.newcomer ? 9000 : 2500); }
-  if (ch0 && ch0.chapter === 0 && game.save.intro && !game.save.storyHint && game.storyOn) { game.save.storyHint = true; game.persist(); setTimeout(() => game.ui.toast('Cousin Kekoa is at the Punahou Carnival malasada booth — follow the pink beam ★ to start the story'), 6000); }
+  if (ch0 && ch0.chapter === 0 && game.save.intro && !game.save.storyHint && game.storyOn) { game.save.storyHint = true; game.persist(); setTimeout(() => game.ui.toast('Cousin Sophia is at the Punahou Carnival malasada booth — follow the pink beam ★ to start the story'), 6000); }
 }
 $('#play').addEventListener('click', startGame);
 addEventListener('keydown', e => {

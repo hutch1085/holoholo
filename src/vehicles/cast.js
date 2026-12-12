@@ -25,9 +25,10 @@ const CAST = {
   gilbert: { m: 'farmer_old', s: 0.95, r: 0.9 }, haunani: { m: 'w_adventurer' }, akoni: { m: 'adventurer', hc: '#5a6b3a' }, kalena: { m: 'w_adventurer', hc: '#c8a060' },
   kahale: { m: 'casual', p: '#48cae4' }, nohea: { m: 'w_adventurer', hc: '#1f5fa8' }, tanaka: { m: 'hoodie', s: 0.95, hc: '#cfcfcf' }, bully: { m: 'casual', s: 1.05, hc: '#2a3138' },
   hoku: { m: 'fire' }, lani: { m: 'w_formal', sh: '#4a8a76', pr: '#f4b6cd', lei: [{ drop: 0.15, w: 0.08, r: 0.017, cols: ['#fff6e0', '#ffe28a', '#ffffff'] }], haku: ['#ffe28a', '#ffffff', '#ffb3c6'] }, kealoha: { m: 'w_suit' },
-  s_tutu: { m: 'w_formal_cane', s: 0.87, r: 0.8, sh: '#449ec4', pr: '#f6b3cd' }, s_pono: { m: 'casual', s: 0.97, hc: '#2aa198' }, s_kawika: { m: 'beach' }, s_nani: { m: 'w_formal', sh: '#2a816c', pr: '#f2f0dc', lei: [{ drop: 0.17, w: 0.085, r: 0.019, cols: ['#ff9f1c', '#ffb703', '#ff8800'] }], haku: ['#ff9ecb', '#ffffff', '#ff7aa2'] }, s_kala: { m: 'farmer_old', s: 0.95, r: 0.9 },
+  // (s_kekoa is Cousin Sophia and s_pono Cousin Sarina, the first chapter's teen cousins, since v81: the ids stayed)
+  s_tutu: { m: 'w_formal_cane', s: 0.87, r: 0.8, sh: '#449ec4', pr: '#f6b3cd' }, s_pono: { m: 'w_casual', s: 0.93, sh: '#5aaedc', p: '#3a3f4a', hc: '#2aa198' }, s_kawika: { m: 'beach' }, s_nani: { m: 'w_formal', sh: '#2a816c', pr: '#f2f0dc', lei: [{ drop: 0.17, w: 0.085, r: 0.019, cols: ['#ff9f1c', '#ffb703', '#ff8800'] }], haku: ['#ff9ecb', '#ffffff', '#ff7aa2'] }, s_kala: { m: 'farmer_old', s: 0.95, r: 0.9 },
   s_leilani: { m: 'w_formal', sh: '#22aeb4', haku: ['#d62839', '#ff4d6d', '#c1121f'] }, s_kaimana: { m: 'w_adventurer' }, s_keala: { m: 'w_casual_old', s: 0.91, p: '#8a7f73', r: 0.9, lei: SHELLS }, s_lono: { m: 'casual', s: 0.98, sh: '#e8603f', pr: '#f7d9ad' }, s_kehau: { m: 'w_casual', p: '#5b4636' },
-  s_hiilei: { m: 'w_casual', s: 0.93, sh: '#5b2a86', p: '#3a3f4a' }, s_kanoa: { m: 'farmer' }, s_joy: { m: 'w_casual', p: '#3d5a80', hc: '#ffd000' }, s_kekoa: { m: 'hoodie', s: 0.95 }, s_ana: { m: 'w_casual', s: 0.94, p: '#bfc5cc' }, s_noelani: { m: 'w_casual', p: '#48cae4' },
+  s_hiilei: { m: 'w_casual', s: 0.93, sh: '#5b2a86', p: '#3a3f4a' }, s_kanoa: { m: 'farmer' }, s_joy: { m: 'w_casual', p: '#3d5a80', hc: '#ffd000' }, s_kekoa: { m: 'w_casual', s: 0.94, sh: '#22335e', p: '#3a3f4a' }, s_ana: { m: 'w_casual', s: 0.94, p: '#bfc5cc' }, s_noelani: { m: 'w_casual', p: '#48cae4' },
 };
 const NO_HAT = new Set(['farmer', 'fire', 'worker', 'w_worker']);   // these outfits come with their own hat
 const outfit = (n) => n.replace(/_(old|cane)$/, '');
