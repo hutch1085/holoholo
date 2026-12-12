@@ -169,6 +169,7 @@ async function boot() {
     await new Promise(res => { const chk = () => { calm = world.terrain.pending() < 3 && world.terrain.frame > 30 ? calm + 1 : 0; if (calm > 6 || performance.now() - t0 > 25000) res(); else setTimeout(chk, 150); }; chk(); });
     await warmShaders();
     ready = true; $('#bar i').style.width = '100%';
+    { const n = $('#loadnote'); if (n) n.hidden = true; }   // (v82: the title's "may take up to a minute" is for the wait only)
     const nm = game.save.settings.name;
     stage(nm ? `E komo mai, ${nm}! Ready to holoholo.` : game.save.last ? 'Welcome back! Ready to holoholo.' : 'Ready. E komo mai!');
     $('#bar').classList.add('done');
@@ -189,6 +190,7 @@ async function boot() {
     else play.focus();
   } catch (e) {
     console.error(e); window.__err = String(e && e.stack || e);
+    { const n = $('#loadnote'); if (n) n.hidden = true; }
     stage('Could not load the islands: ' + (e.message || e) + '. Try reloading the page.');
   }
 }

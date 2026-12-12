@@ -47,6 +47,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 #play:disabled{filter:grayscale(.7) brightness(.8);cursor:wait}
 #bar{height:8px;border-radius:9px;background:rgba(255,255,255,.14);overflow:hidden}#bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--leaf),var(--sun2));transition:width .3s}#bar.done{opacity:.0}
 #stage{color:var(--mute);font-weight:700;min-height:1.4em}
+#loadnote{max-width:340px;margin-top:-6px;font-size:13.5px;font-weight:700;line-height:1.35;color:var(--ink);text-shadow:0 1px 2px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.55)}#loadnote b{color:var(--sun2);font-weight:900}#loadnote[hidden]{display:none}
 #who{display:none;margin:2px 0 14px;max-width:340px}#who.on{display:block}
 #who label{display:block;font-weight:900;color:var(--sun2);font-size:16px;margin-bottom:6px}
 #who input{width:100%;box-sizing:border-box;font:800 17px/1.2 "M PLUS Rounded 1c",Nunito,system-ui,sans-serif;color:var(--ink);background:rgba(6,32,48,.55);border:2px solid rgba(255,244,226,.35);border-radius:14px;padding:11px 14px;outline:none;user-select:text;-webkit-user-select:text}
@@ -578,7 +579,7 @@ body.touchdev.coachOn #mpanel .mradio{display:none!important}
    sheet: the title's own rules above would otherwise win (they come later than the first ones) */
 @media (max-height:520px){
 #title .start,#title.ask .start{width:auto;grid-template-columns:minmax(270px,340px) minmax(0,260px);grid-template-areas:"bar bar" "stage stage" "who play" "modes play" "modes tip";column-gap:18px;row-gap:6px;align-items:center;margin-bottom:3vh}
-#title #bar{grid-area:bar}#title #stage{grid-area:stage}#title #who{grid-area:who;margin:0}#title #modes{grid-area:modes}#title #play{grid-area:play;min-width:0;width:100%;min-height:54px;font-size:26px}#title #apptip{grid-area:tip;align-self:start}#title .start~.credit{max-width:min(40vw,300px)}
+#title #bar{grid-area:bar}#title #stage{grid-area:stage}#title #who{grid-area:who;margin:0}#title #loadnote{grid-area:who;margin:0;font-size:12.5px}#title #modes{grid-area:modes}#title #play{grid-area:play;min-width:0;width:100%;min-height:54px;font-size:26px}#title #apptip{grid-area:tip;align-self:start}#title .start~.credit{max-width:min(40vw,300px)}
 #title .brand h1,#title.ask .brand h1{font-size:clamp(44px,17vh,92px)}#title .brand{margin-top:4vh}
 #modes{margin:0;gap:5px}#modes .mh{display:none}#modes .mg{gap:6px}#modes .mg button{min-height:38px;padding:4px 10px;text-align:center;border-radius:12px}#modes .mg button b{font-size:14px;white-space:nowrap}#modes .mg button span{display:none}
 #coopRow{gap:8px}#coopIn{padding:6px 10px;font-size:15px;width:7.8em}#coopMsg{font-size:11px}#modes.coop~#apptip{display:none}}
@@ -698,6 +699,7 @@ body.touchdev.coachOn #mpanel .mradio{display:none!important}
     <div class="start">
       <div id="bar"><i></i></div>
       <div id="stage">Loading…</div>
+      <div id="loadnote">Due to the <b>awesomeness</b> of this game, it may take up to a minute to load.</div>
       <div id="who"><label for="whoIn">What should Tutu call you?</label><input id="whoIn" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="go" placeholder="Your first name"><div id="whoMsg">Optional — it stays on this device.</div></div>
       <div id="modes">
         <div class="mh" id="modesH">How do you want to play?</div>
