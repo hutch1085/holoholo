@@ -41,9 +41,10 @@ export async function loadArt(quality, maxAniso = 1) {
     strip('art/' + man.files.facades, 'art/' + man.files.facadeMask, nF, S),
     strip('art/' + man.files.ground, null, nG, Math.min(S, 512)),
     // phones: the tree sprites at half size (2560×2048 was 27 MB on the GPU and another 20 MB decoded; a phone screen
-    // never shows a tree big enough to need it)
-    quality <= 0 ? bitmap('art/' + man.files.trees).then((im) => {
-      const w = Math.round(im.width / 2), h = Math.round(im.height / 2), c = document.createElement('canvas'); c.width = w; c.height = h;
+    // never shows a tree big enough to need it). Since v83 the half-size file is made beforehand (0.44 MB to download
+    // instead of the full 1.12 MB, halved on the phone)
+    quality <= 0 ? bitmap('art/' + (man.files.treesHalf || man.files.trees)).then((im) => {
+      const k = man.files.treesHalf ? 1 : 0.5, w = Math.round(im.width * k), h = Math.round(im.height * k), c = document.createElement('canvas'); c.width = w; c.height = h;
       const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, w, h); im.close && im.close();
       return new THREE.CanvasTexture(c);
     }) : new Promise((res, rej) => new THREE.TextureLoader().load('art/' + man.files.trees, res, undefined, rej)),

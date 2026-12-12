@@ -20,3 +20,23 @@ export function opened() {
   try { u = localStorage.getItem(SEEN) ? 0 : 1; n = u && !localStorage.getItem(SAVE) ? 1 : 0; if (u) localStorage.setItem(SEEN, '1'); } catch (err) { }
   hit('open', { u, n });
 }
+// How long loading took (v83), timed only when the page stayed on screen the whole time (a tab opened in the
+// background, or a phone put away halfway, doesn't give a fair time). "ready": seconds until Play lit up (s) and until
+// the last file the start needed had arrived (dl). "quit": the page was closed or put away before Play lit up, after s
+// seconds, while still downloading (p 0) or while unpacking and warming up (p 1). "ready" with bk: it came back and finished.
+let builtAt = 0, readyAt = 0, wasHidden = typeof document !== 'undefined' && document.hidden, quit = false;
+export function loadBuilt() { builtAt = performance.now(); }
+function away() {
+  if (readyAt || quit) return;
+  if (!wasHidden) { quit = true; hit('quit', { s: Math.round(performance.now() / 1000), p: builtAt ? 1 : 0 }); }
+  wasHidden = true;
+}
+if (ON) { document.addEventListener('visibilitychange', () => { if (document.hidden) away(); }); addEventListener('pagehide', away); }
+export function loaded() {
+  if (!ON) return;
+  readyAt = performance.now();
+  if (wasHidden) { hit('ready', quit ? { bk: 1 } : {}); return; }
+  let dl = 0;
+  try { for (const e of performance.getEntriesByType('resource')) if (e.startTime <= builtAt && e.responseEnd > dl) dl = e.responseEnd; } catch (err) { }
+  hit('ready', dl > 0 ? { s: Math.round(readyAt / 1000), dl: Math.round(dl / 1000) } : { s: Math.round(readyAt / 1000) });
+}

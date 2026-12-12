@@ -39,6 +39,13 @@ const LAND_FILLS = [
   [[21.442926, -157.81148], [21.443747, -157.810329], [21.44381, -157.809983], [21.442792, -157.810137], [21.442524, -157.810511], [21.442238, -157.810953]],
 ];
 
+// each region's islands, west/south/east/north in degrees with about 3 km to spare (for World.isleDist)
+const ISLES = {
+  kauai: [[-159.82, 21.84, -159.26, 22.27], [-160.28, 21.74, -160.02, 22.05], [-160.58, 21.62, -160.50, 21.69]],   // Kauaʻi; Niʻihau and Lehua; Kaʻula
+  oahu: [[-158.32, 21.22, -157.61, 21.75]],
+  maui: [[-157.35, 21.02, -156.67, 21.25], [-157.10, 20.69, -156.77, 20.96], [-156.73, 20.54, -155.94, 21.07], [-156.73, 20.47, -156.50, 20.64]],   // Molokaʻi, Lānaʻi, Maui (and Molokini), Kahoʻolawe
+  hawaii: [[-156.10, 18.87, -154.77, 20.31]],
+};
 export class World {
   constructor(canvas) {
     this.P = P;
@@ -180,6 +187,19 @@ export class World {
     for (const k in this.meta.regions) { const b = this.meta.regions[k].bounds; if (x > b[0] - margin && x < b[2] + margin && z > b[1] - margin && z < b[3] + margin) return k; }
     return null;
   }
+  // how far (m) to the nearest island of region k (0 when on one): the pre-load in streamRegions measures to these and not
+  // to the region's one rectangle (v83: Maui Nui's, round Molokaʻi to Maui and the channels between, reaches to about
+  // 16 km from Punahou, so every Honolulu start downloaded all of Maui, 7 MB, while the title screen was up)
+  isleDist(k, x, z) {
+    const B = (this.isleBoxes ||= Object.fromEntries(Object.entries(ISLES).map(([r, bs]) => [r, bs.map(([w, s, e, n]) => {
+      const p = [lonLatToWorld(w, s), lonLatToWorld(e, s), lonLatToWorld(w, n), lonLatToWorld(e, n)];
+      return [Math.min(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[0])), Math.max(...p.map((q) => q[1]))];
+    })])))[k];
+    if (!B) return this.regionDist(k, x, z);
+    let d = Infinity;
+    for (const b of B) d = Math.min(d, Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - z, 0, z - b[3])));
+    return d;
+  }
   regionDist(k, x, z) { const b = this.meta.regions[k].bounds; const dx = Math.max(b[0] - x, 0, x - b[2]), dz = Math.max(b[1] - z, 0, z - b[3]); return Math.hypot(dx, dz); }
   async loadRegion(k, onStage) {
     if (this.regions[k] || this.loading.has(k)) return;
@@ -273,7 +293,7 @@ export class World {
         } else if (d > 9000 && r.bmp) { const bm = r.bmp; r.bmp = null; setTimeout(() => bm.close && bm.close(), 4000); }
       }
     }
-    for (const k in this.meta.regions) if (!this.regions[k] && !this.loading.has(k) && this.regionDist(k, x, z) < 32000) this.loadRegion(k);
+    for (const k in this.meta.regions) if (!this.regions[k] && !this.loading.has(k) && this.isleDist(k, x, z) < 32000) this.loadRegion(k);
     // 9 m/px imagery packs (one per z10 cell) follow the player
     this.imgT -= dt;
     if (this.imgT <= 0 && this.quality >= 1) {

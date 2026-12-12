@@ -11,7 +11,7 @@ import { Scene, WebGLRenderTarget, Vector3 } from 'three';
 import { inlandWarm } from './world/inland.js';
 import { APP, appEnv } from './app.js';
 import { skylineWarm } from './world/skyline.js';
-import { opened, hit } from './stats.js';
+import { opened, hit, loadBuilt, loaded } from './stats.js';
 
 const $ = (s) => document.querySelector(s);
 const canvas = $('#c');
@@ -126,6 +126,9 @@ async function boot() {
     // the graphics tier before anything loads, decided the way the game decides it (game.js): phones then load the
     // phone-sized art (it used to load the desktop atlases first, and the phone setting only applied afterwards)
     try { const sv = JSON.parse(localStorage.getItem('holoholo_save_v1') || 'null'), q = sv && sv.settings && typeof sv.settings.quality === 'number' ? sv.settings.quality : (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && innerWidth < 1100) ? 0 : 2); world.quality = q; } catch (e) { }
+    // no name yet (a first visit, or a save from before names): the name box comes up now, to fill in while the islands
+    // load (v83: it waited for the end of loading; a wait with something to do feels shorter)
+    try { const sv = JSON.parse(localStorage.getItem('holoholo_save_v1') || 'null'); if (!(sv && sv.settings && sv.settings.name)) { $('#who').classList.add('on'); $('#title').classList.add('ask'); if (!touchActive) $('#whoIn').focus(); } } catch (e) { }
     await Promise.all([world.init(stage), loadCarved()]);
     resize();
     game = new Game(world, audio, input);
@@ -133,11 +136,11 @@ async function boot() {
     { const m = game.save.settings.mode; if (!pickSet && (m === 'free' || m === 'coop' || m === 'open')) pick = m; }
     game.onMpAvail = () => { fillParty(); showModes(); };
     showModes();
-    if (game.radio < RADIO_OFF && game.save.settings.musicStyle !== 'band') prefetchRadio(STATIONS[game.radio].prog);
     world.setQuality(game.save.settings.quality);
     const L = game.save.last;
     const startReg = (L && world.regionAt(L.x, L.z)) || 'oahu';
     await world.loadRegion(startReg, stage);
+    loadBuilt();   // (visitor counts: the start's map is in)
     stage('Planting palm trees…');
     game.init();
     if (canTouch) {
@@ -174,7 +177,10 @@ async function boot() {
     stage(nm ? `E komo mai, ${nm}! Ready to holoholo.` : game.save.last ? 'Welcome back! Ready to holoholo.' : 'Ready. E komo mai!');
     $('#bar').classList.add('done');
     const play = $('#play'); play.disabled = false; fillParty(); showModes();   // (Play's words follow the mode: playLabel)
-    hit('ready');
+    loaded();   // (visitor counts, the website only: and since v83 how long this load took)
+    // the radio's first song, fetched now that the islands are in (v83: it came down alongside them, 1.5 MB more before
+    // Play; the moments spent on the title screen are enough to have it ready for the first tap)
+    if (game.radio < RADIO_OFF && game.save.settings.musicStyle !== 'band') prefetchRadio(STATIONS[game.radio].prog);
     // iPhone and iPad, in Safari: add the game to the Home Screen before playing. The app keeps its own save, apart from
     // Safari's (and Safari clears a site's save after 7 days away), so the best time is before there's any progress to move
     { const E = appEnv(), tip = $('#apptip');
@@ -186,7 +192,7 @@ async function boot() {
         tip.hidden = false;
       } }
     // no name yet (a first visit, or a save from before names): ask what Tutu should call you — optional, Play works either way
-    if (!nm) { $('#who').classList.add('on'); $('#title').classList.add('ask'); if (!touchActive) $('#whoIn').focus(); else play.focus(); }
+    if (!nm) { $('#who').classList.add('on'); $('#title').classList.add('ask'); if (document.activeElement !== $('#whoIn')) { if (!touchActive) $('#whoIn').focus(); else play.focus(); } }   // (not away from a name being typed)
     else play.focus();
   } catch (e) {
     console.error(e); window.__err = String(e && e.stack || e);
