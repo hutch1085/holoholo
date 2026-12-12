@@ -40,7 +40,7 @@ npx wrangler login
 npm run deploy
 ```
 
-`public/` is served as static files. `worker/worker.js` adds the site's address to the front page's link preview and runs the multiplayer relay (one Durable Object). See `wrangler.jsonc`.
+`public/` is served as static files. `worker/worker.js` adds the site's address to the front page's link preview, runs the multiplayer relay (one Durable Object) and keeps daily visitor counts (a second one: no cookies or IDs, each browser counted once a day by a code deleted at midnight; the totals page is at `/stats/<STATS_KEY>` once you set a private `STATS_KEY` in your own copy of `wrangler.jsonc`). See `wrangler.jsonc`.
 
 ## How it's put together
 
@@ -56,7 +56,7 @@ npm run deploy
 | `src/coach.js` | The welcome card and the step-by-step lessons |
 | `src/app.js` | Home Screen app support and the save backup code |
 | `src/mp/` | The multiplayer client and the nickname filter |
-| `worker/` | The website's server: link previews and the multiplayer relay |
+| `worker/` | The website's server: link previews, the multiplayer relay and visitor counts |
 | `public/` | The website as it's deployed: page, built game, art, audio and map data |
 
 ## Saving

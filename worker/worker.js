@@ -7,9 +7,14 @@
 // first one in hosts, and everyone after waits outside until the host lets them in. While you wait you see only the
 // host's nickname, and the host sees only yours: nobody's whereabouts either way. The host's presence lists who's in
 // ("ok": the members' device keys) and who was turned away ("no"); when the host leaves, the next member in hosts.
-// The game's files are served by the same Worker (wrangler.jsonc "assets"). Only /ws and the front page reach this
-// code: the front page gets the site's own address added to its link-preview tags, so a shared link shows the picture
-// whatever the address turns out to be.
+// The game's files are served by the same Worker (wrangler.jsonc "assets"). Only /ws, the front page, the visitor
+// counts (/__hit, /stats/…) and missing files reach this code: the front page gets the site's own address added to
+// its link-preview tags, so a shared link shows the picture whatever the address turns out to be.
+// Visitor counts (the Stats object below): the game sends a tiny note when the page opens, when it has loaded and at
+// each Play. No cookies and no ID: a browser counts once a day by a code made from its address and browser with that
+// day's secret, and the codes and the secret are thrown away when the day turns (midnight, Hawaiʻi time). Only daily
+// totals are kept. The page of totals is at /stats/<STATS_KEY>, a key set in wrangler.jsonc on the computer that
+// deploys (not in the published code); without one there is no page.
 import { DurableObject } from 'cloudflare:workers';
 import { cleanName } from './names.js';
 
@@ -22,8 +27,10 @@ const pick = (d, ks) => { const o = {}; for (const k of ks) if (d[k] !== undefin
 const outside = (d) => pick(d, ['j', 'n', 'c', 'hs', 'no']), knock = (d) => pick(d, ['j', 'n', 'c', 'dk']);
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    if (url.pathname === '/__hit') return hit(req, env, ctx, url);
+    if (url.pathname.startsWith('/stats/')) return stats(env, url);
     if (url.pathname === '/ws') {
       if ((req.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return new Response('expected a websocket', { status: 426 });
       if (!okOrigin(req.headers.get('Origin'), url)) return new Response('forbidden', { status: 403 });
@@ -34,6 +41,35 @@ export default {
     return withPreview(res, url.origin);
   },
 };
+// a visitor note from the game: from this site's own pages, from a browser (not a link-preview fetcher, crawler or
+// script), a few bytes of JSON. Counted after the reply goes out; the reply is always the same empty one
+const BOT_RE = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|whatsapp|telegram|discord|slack|skype|vkshare|curl|wget|python|java\/|go-http|okhttp|headless|lighthouse|pingdom|uptime|monitor|phantom/i;
+async function hit(req, env, ctx, url) {
+  const done = new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+  if (req.method !== 'POST' || !env.STATS) return done;
+  const ua = req.headers.get('User-Agent') || '';
+  if (!ua || BOT_RE.test(ua) || !okOrigin(req.headers.get('Origin') || req.headers.get('Referer'), url)) return done;
+  let d = null;
+  try { const t = await req.text(); if (t.length <= 200) d = JSON.parse(t); } catch (e) { d = null; }
+  if (!d || typeof d !== 'object' || !['open', 'ready', 'play'].includes(d.e)) return done;
+  const note = { e: d.e, u: d.u === 1 ? 1 : 0, n: d.n === 1 ? 1 : 0, m: typeof d.m === 'string' ? d.m.slice(0, 8) : '', mob: /Mobi|Android|iPhone|iPad|iPod/i.test(ua) ? 1 : 0 };
+  ctx.waitUntil(env.STATS.get(env.STATS.idFromName('holoholo')).hit(note, req.headers.get('CF-Connecting-IP') || '', ua).catch(() => {}));
+  return done;
+}
+// the totals page: only with the right key (compared in full, whatever the length), never cached, never indexed
+async function stats(env, url) {
+  const nf = new Response('Not found', { status: 404 });
+  if (!env.STATS || typeof env.STATS_KEY !== 'string' || env.STATS_KEY.length < 12) return nf;
+  const want = new TextEncoder().encode(env.STATS_KEY), json = url.pathname.endsWith('.json');
+  const got = new TextEncoder().encode(url.pathname.slice(7).replace(/\.json$/, ''));
+  let diff = got.length ^ want.length;
+  for (let i = 0; i < want.length; i++) diff |= want[i] ^ (got[i] || 0);
+  if (diff) return nf;
+  const r = await env.STATS.get(env.STATS.idFromName('holoholo')).report();
+  const h = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' };
+  if (json) return new Response(JSON.stringify(r), { headers: { ...h, 'Content-Type': 'application/json' } });
+  return new Response(statsPage(r), { headers: { ...h, 'Content-Type': 'text/html; charset=utf-8' } });
+}
 // link previews (iMessage, WhatsApp, Discord…) need the picture's full address
 function withPreview(res, site) {
   if (res.status !== 200 || !(res.headers.get('Content-Type') || '').includes('text/html')) return res;
@@ -204,4 +240,95 @@ export class Relay extends DurableObject {
   }
   async webSocketClose(ws, code, reason) { this.gone(ws); try { ws.close(code, reason); } catch (e) {} }
   async webSocketError(ws) { this.gone(ws); }
+}
+
+// ---- visitor counts ----
+// One object for the whole site. Tables: meta (today's date and secret), seen (today's codes, each with what that
+// browser did today: 1 opened, 2 loaded, 4 played, 8 first visit, 16 brand new; and how many notes it sent), days
+// (the totals, one row a day). A browser sends at most 40 notes a day that count.
+const MODES = { story: 'm_story', free: 'm_free', coop: 'm_coop', open: 'm_open' };
+const DAY_COLS = ['opens', 'visitors', 'firsts', 'news', 'phones', 'loaded', 'players', 'plays', 'm_story', 'm_free', 'm_coop', 'm_open'];
+const hstDay = (t = Date.now()) => new Date(t - 10 * 3600e3).toISOString().slice(0, 10);   // Hawaiʻi: UTC−10, no daylight saving
+const hex = (a) => [...a].map((b) => b.toString(16).padStart(2, '0')).join('');
+export class Stats extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    const q = ctx.storage.sql;
+    q.exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
+    q.exec('CREATE TABLE IF NOT EXISTS seen (h TEXT PRIMARY KEY, st INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL DEFAULT 0)');
+    q.exec(`CREATE TABLE IF NOT EXISTS days (d TEXT PRIMARY KEY, ${DAY_COLS.map((c) => c + ' INTEGER NOT NULL DEFAULT 0').join(', ')})`);
+  }
+  meta(k) { const r = this.ctx.storage.sql.exec('SELECT v FROM meta WHERE k = ?', k).toArray()[0]; return r ? r.v : null; }
+  // the day's secret: a new day forgets yesterday's codes and secret before anything else happens
+  today() {
+    const q = this.ctx.storage.sql, d = hstDay();
+    if (this.meta('day') !== d) {
+      q.exec('DELETE FROM seen');
+      q.exec('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', 'day', d);
+      q.exec('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', 'salt', hex(crypto.getRandomValues(new Uint8Array(16))));
+      // and forget them at midnight even if nobody comes after
+      const t = Date.now(), midnight = Math.floor((t - 10 * 3600e3) / 86400e3) * 86400e3 + 10 * 3600e3 + 86400e3 + 5000;
+      const p = this.ctx.storage.setAlarm(midnight); if (p && p.catch) p.catch(() => {});
+    }
+    return { d, salt: this.meta('salt') };
+  }
+  async alarm() {
+    if (this.meta('day') === hstDay()) return;
+    this.ctx.storage.sql.exec('DELETE FROM seen');
+    this.ctx.storage.sql.exec("DELETE FROM meta WHERE k IN ('day', 'salt')");
+  }
+  async hit(note, ip, ua) {
+    const { salt } = this.today();
+    const h = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + '|' + ip + '|' + ua)))).slice(0, 16);
+    const q = this.ctx.storage.sql, { d, salt: s2 } = this.today();
+    if (s2 !== salt) return;   // (the day turned while the code was being made: skip this one note)
+    q.exec('INSERT OR IGNORE INTO days (d) VALUES (?)', d);
+    const row = q.exec('SELECT st, n FROM seen WHERE h = ?', h).toArray()[0];
+    if (row && row.n >= 40) return;
+    let st = row ? row.st : 0; const inc = [];
+    if (!row) { inc.push('visitors'); if (note.mob) inc.push('phones'); }
+    if (note.e === 'open') {
+      inc.push('opens'); st |= 1;
+      if (note.u && !(st & 8)) { inc.push('firsts'); st |= 8; }
+      if (note.n && !(st & 16)) { inc.push('news'); st |= 16; }
+    } else if (note.e === 'ready') {
+      if (!(st & 2)) { inc.push('loaded'); st |= 2; }
+    } else if (note.e === 'play') {
+      inc.push('plays'); if (MODES[note.m]) inc.push(MODES[note.m]);
+      if (!(st & 4)) { inc.push('players'); st |= 4; }
+    }
+    if (row) q.exec('UPDATE seen SET st = ?, n = n + 1 WHERE h = ?', st, h);
+    else q.exec('INSERT INTO seen (h, st, n) VALUES (?, ?, 1)', h, st);
+    if (inc.length) q.exec(`UPDATE days SET ${inc.map((c) => `${c} = ${c} + 1`).join(', ')} WHERE d = ?`, d);
+  }
+  async report() {
+    const q = this.ctx.storage.sql;
+    const days = q.exec('SELECT * FROM days ORDER BY d DESC LIMIT 400').toArray();
+    const sum = (from) => { const o = {}; for (const c of DAY_COLS) o[c] = 0; for (const r of days) if (!from || r.d >= from) for (const c of DAY_COLS) o[c] += r[c]; return o; };
+    const today = hstDay(), back = (n) => hstDay(Date.now() - n * 86400e3);
+    const all = q.exec(`SELECT ${DAY_COLS.map((c) => `COALESCE(SUM(${c}), 0) AS ${c}`).join(', ')}, MIN(d) AS since FROM days`).toArray()[0];
+    return { today, since: all.since || today, periods: { today: sum(today), week: sum(back(6)), month: sum(back(29)), all }, days: days.slice(0, 30) };
+  }
+}
+function statsPage(r) {
+  const P = r.periods, f = (n) => Number(n || 0).toLocaleString('en-US'), pc = (a, b) => (b ? Math.round(a * 100 / b) + '%' : '—');
+  const col = (k, t) => `<th>${t}</th>` + ['today', 'week', 'month', 'all'].map((p) => `<td>${f(P[p][k])}</td>`).join('');
+  const modes = (p) => `story ${f(P[p].m_story)} · free ${f(P[p].m_free)} · co-op ${f(P[p].m_coop)} · ride ${f(P[p].m_open)}`;
+  const rows = r.days.map((d) => `<tr><td>${d.d.slice(5)}</td><td>${f(d.visitors)}</td><td>${f(d.firsts)}</td><td>${f(d.loaded)}</td><td>${f(d.players)}</td><td>${f(d.plays)}</td><td>${pc(d.phones, d.visitors)}</td></tr>`).join('');
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>Holoholo visitors</title><style>body{font:15px/1.4 system-ui,-apple-system,sans-serif;margin:0;padding:16px;background:#062a3d;color:#fff4e2}
+h1{font-size:20px;margin:0 0 4px}p{margin:4px 0 12px;color:#cfe3ea}table{border-collapse:collapse;width:100%;margin:8px 0 18px}
+th,td{padding:6px 6px;text-align:right;border-bottom:1px solid #1d4a60;white-space:nowrap}th:first-child,td:first-child{text-align:left}
+thead th{color:#ff7a3d;font-weight:700}tbody th{font-weight:600;color:#fff4e2}.n{font-size:13px;color:#9fc0cc}</style></head><body>
+<h1>Holoholo visitors</h1><p>Counting since ${r.since} · days are Hawaiʻi time · today is ${r.today}</p>
+<table><thead><tr><th></th><th>Today</th><th>7 days</th><th>30 days</th><th>All</th></tr></thead><tbody>
+<tr>${col('visitors', 'Visitors')}</tr><tr>${col('firsts', 'First visits')}</tr><tr>${col('news', 'Brand new')}</tr>
+<tr>${col('loaded', 'Finished loading')}</tr><tr>${col('players', 'Pressed Play')}</tr><tr>${col('plays', 'Plays')}</tr><tr>${col('opens', 'Page opens')}</tr>
+</tbody></table>
+<p class="n">Plays by mode — today: ${modes('today')}<br>All: ${modes('all')}<br>On phones and tablets: ${pc(P.all.phones, P.all.visitors)} of visitors</p>
+<table><thead><tr><th>Day</th><th>Visitors</th><th>First</th><th>Loaded</th><th>Played</th><th>Plays</th><th>Phone</th></tr></thead><tbody>${rows}</tbody></table>
+<p class="n"><b>Visitors</b>: different browsers each day; someone who comes back on another day counts again, so the 7- and 30-day columns add up days.
+<b>First visits</b>: browsers here for the first time since counting began, each counted once ever — the closest thing to unique visitors (a cleared browser or a new device counts again).
+<b>Brand new</b>: first visits from browsers that had never played (no save). <b>Finished loading</b> and <b>Pressed Play</b>: visitors who got that far that day.
+No cookies, no IDs, no addresses kept: each day's codes and secret are deleted at midnight.</p></body></html>`;
 }

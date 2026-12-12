@@ -11,6 +11,7 @@ import { Scene, WebGLRenderTarget, Vector3 } from 'three';
 import { inlandWarm } from './world/inland.js';
 import { APP, appEnv } from './app.js';
 import { skylineWarm } from './world/skyline.js';
+import { opened, hit } from './stats.js';
 
 const $ = (s) => document.querySelector(s);
 const canvas = $('#c');
@@ -120,6 +121,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 async function boot() {
+  opened();   // (visitor counts: the website only)
   try {
     // the graphics tier before anything loads, decided the way the game decides it (game.js): phones then load the
     // phone-sized art (it used to load the desktop atlases first, and the phone setting only applied afterwards)
@@ -171,6 +173,7 @@ async function boot() {
     stage(nm ? `E komo mai, ${nm}! Ready to holoholo.` : game.save.last ? 'Welcome back! Ready to holoholo.' : 'Ready. E komo mai!');
     $('#bar').classList.add('done');
     const play = $('#play'); play.disabled = false; fillParty(); showModes();   // (Play's words follow the mode: playLabel)
+    hit('ready');
     // iPhone and iPad, in Safari: add the game to the Home Screen before playing. The app keeps its own save, apart from
     // Safari's (and Safari clears a site's save after 7 days away), so the best time is before there's any progress to move
     { const E = appEnv(), tip = $('#apptip');
@@ -224,6 +227,7 @@ function startGame() {
     party = c ? { code: c } : { code: mp.newCode(), mine: true };
   } else if (pick === 'open' && mp && mp.recent && mp.lastMode === 'open') party = { code: mp.recent, silent: true };
   game.setMode(pick, party);
+  hit('play', { m: pick });
   audio.init();
   // ask the browser to keep the save for good, not just until it needs the space (Chrome and Safari decide quietly;
   // Firefox would ask with a pop-up of its own, so not there — it doesn't clear saves by itself anyway)
