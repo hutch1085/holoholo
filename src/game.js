@@ -12,7 +12,7 @@ import { Weather } from './weather.js';
 import { Features } from './features.js';
 import { Sights } from './sights.js';
 import { Volcano } from './volcano.js';
-import { Missions, REGION_NAME, REGION_SUB } from './missions.js';
+import { Missions, REGION_NAME, REGION_ISLES, islesOf } from './missions.js';
 import { UI, PAINTS } from './ui.js';
 import { FX } from './fx.js';
 import { lonLatToWorld, fmtMoney } from './core.js';
@@ -393,7 +393,7 @@ export class Game {
   }
   travelTo(x, z, kind, mission) {
     if (this.missions.active) { this.ui.toast('Not during a mission'); return; }
-    if (!this.reachable(x, z)) { const k = this.world.regionAt(x, z, 3000); this.ui.toast(`Get to ${REGION_NAME[k]} yourself first — fly or boat across once, then fast travel opens`); return; }
+    if (!this.reachable(x, z)) { const k = this.world.regionAt(x, z, 3000); this.ui.toast(`Get to ${islesOf(k, 'or')} yourself first — fly or boat across once, then fast travel opens`); return; }
     this.fade(async () => {
       await this.ensureRegion(x, z);
       if (kind === 'boat') { const sp = mission && mission.spawn ? mission.spawn : this.findWater(x, z); if (sp) this.setVehicle('boat', sp[0], sp[1], 0); }
@@ -608,7 +608,7 @@ export class Game {
     if (k && !this.save.islands.includes(k) && this.arrivedOn(v)) {
       this.save.islands.push(k); this.persist();
       const n = this.missions.list.filter(m => m.island === k).length;
-      this.ui.banner('Welcome to ' + REGION_NAME[k], `${REGION_SUB[k] ? REGION_SUB[k] + ' · ' : ''}${n} new jobs unlocked`, 'gold'); this.audio.success();
+      this.ui.banner('Welcome to ' + (this.world.islandAt(v.pos.x, v.pos.z) || REGION_NAME[k]), (REGION_ISLES[k] || []).length > 1 ? `${n} new jobs on ${islesOf(k)}` : `${n} new jobs unlocked`, 'gold'); this.audio.success();
     }
     // free roam: a soft pink pin (and on the bike a GPS line) to wherever the story continues; Settings → Story guide hides it
     const M = this.missions, sp = M.storySpot; this.guide = null;

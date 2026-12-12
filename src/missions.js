@@ -24,6 +24,10 @@ export const LEI = [
 ];
 export const REGION_NAME = { oahu: 'Oʻahu', maui: 'Maui Nui', hawaii: 'Hawaiʻi Island', kauai: 'Kauaʻi & Niʻihau' };
 export const REGION_SUB = { oahu: '', maui: 'Maui · Molokaʻi · Lanaʻi', hawaii: '', kauai: 'Kauaʻi · Niʻihau' };
+// the region's islands in a sentence: "Maui, Molokaʻi and Lanaʻi", or with 'or' (v84: messages said "Maui Nui", a name
+// for the region, where a player thinks of the island)
+export const REGION_ISLES = { oahu: ['Oʻahu'], maui: ['Maui', 'Molokaʻi', 'Lanaʻi'], hawaii: ['Hawaiʻi Island'], kauai: ['Kauaʻi', 'Niʻihau'] };
+export function islesOf(k, conj = 'and') { const L = REGION_ISLES[k] || [REGION_NAME[k] || '']; return L.length < 2 ? L[0] : L.slice(0, -1).join(', ') + ' ' + conj + ' ' + L[L.length - 1]; }
 const STORY_COL = '#ff4fa3';
 // legs: a vehicle's word for "go there"
 const LEGVERB = { bike: 'Ride to', heli: 'Fly to', boat: 'Take the boat to' };

@@ -3,7 +3,7 @@ const MINI_C = ['#7a9a5e', '#5c8448', '#4c6e3c', '#7c6a52', '#a59c90', '#1f7a95'
 import { autoName, cleanName } from './mp/names.js';
 import * as THREE from 'three';
 import { fmtTime, fmtMoney, esc, worldToLonLat } from './core.js';
-import { VNAME, TNAME, LEI, REGION_NAME, REGION_SUB } from './missions.js';
+import { VNAME, TNAME, LEI, REGION_NAME, REGION_SUB, islesOf } from './missions.js';
 import { SIGHTS, ISLES } from './sights.js';
 import { STATIONS } from './radio.js';
 import { RW } from './world/roads.js';
@@ -455,7 +455,7 @@ export class UI {
     if (best) return best;
     const f = this.g.world.places && this.g.world.places.feature(x, z, true); if (f) return 'Near ' + f.n;   // out in the hills: the nearest named peak
     { let nb = '', nd = 15000; for (const t of P.towns) { const d = Math.hypot(t.pos[0] - x, t.pos[1] - z); if (d < nd) { nd = d; nb = t.name; } } if (nb) return 'Outside ' + nb; }
-    const k = this.g.world.regionAt(x, z, 3000); return (k && REGION_NAME[k]) || '';
+    const k = this.g.world.regionAt(x, z, 3000); return (k && (this.g.world.islandAt(x, z) || REGION_NAME[k])) || '';
   }
   dist(m) { if (this.unit === 'mph') { const ft = m * 3.281; return ft < 1000 ? Math.round(ft) + ' ft' : (m / 1609).toFixed(1) + ' mi'; } return m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km'; }
   minimap() {
@@ -823,7 +823,7 @@ export class UI {
     const secs = order.filter(k => byIsl[k]).map(k => {
       const open = M.unlocked(k), ms = byIsl[k];
       const rows = ms.map(m => { const s = g.save.missions[m.id]; return `<button class="mrow" data-id="${m.id}" ${open && !act ? '' : 'disabled'}><i class="vdot ${m.vehicle}"></i><b>${esc(m.title)}</b><span>${m.legs ? 'Relay · ' + VCHAIN(m) : TNAME[m.type]}</span>${s ? `<em style="--m:${MEDAL[s.medal] || '#888'}">${s.medal || 'done'}</em>` : `<em class="new">${open ? 'open' : '🔒'}</em>`}</button>`; }).join('');
-      return `<h3>${REGION_NAME[k]} <small>${[REGION_SUB[k], open ? '' : 'locked'].filter(Boolean).join(' · ')}</small></h3>${open ? '' : `<p class="lock">🔒 Get to ${REGION_NAME[k]} by helicopter or boat to open these ${ms.length} jobs — fast travel there opens after your first visit.</p>`}<div class="mlist">${rows}</div>`;
+      return `<h3>${REGION_NAME[k]} <small>${[REGION_SUB[k], open ? '' : 'locked'].filter(Boolean).join(' · ')}</small></h3>${open ? '' : `<p class="lock">🔒 Get to ${islesOf(k, 'or')} by helicopter or boat to open these ${ms.length} jobs — fast travel there opens after your first visit.</p>`}<div class="mlist">${rows}</div>`;
     }).join('');
     const seen = new Set(g.save.sights), byI = {};
     for (const s of SIGHTS) (byI[s.isle] ||= []).push(s);
@@ -1290,7 +1290,7 @@ class WorldMap {
     if (!best && pop.classList.contains('on')) { pop.classList.remove('on'); return; }
     if (best) {
       let html = `<b>${esc(best.name)}</b>`;
-      const reg = REGION_NAME[g.world.regionAt(best.x, best.z, 3000)] || 'this island';
+      const rk = g.world.regionAt(best.x, best.z, 3000), reg = rk ? islesOf(rk, 'or') : 'this island';
       if (best.kind === 'mission') html += `<span>${best.found ? best.spot.missions.map(m => esc(m.title)).join(' · ') : `Locked — get to ${reg} yourself to open these jobs`}</span>`;
       else if (best.kind === 'story') html += `<span>${esc(best.spot.missions[0].title)} — next chapter of Tutu's Lei</span>`;
       else if (best.kind === 'sight') html += `<span>${best.found ? esc(best.sight.blurb) : (best.sight.kind === 'b' ? 'Landmark' : 'Natural wonder') + ' — not visited yet. Go see it.'}</span>`;

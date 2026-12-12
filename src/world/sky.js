@@ -44,12 +44,12 @@ export class Sky {
     this.zenith = new THREE.Color(); this.horizon = new THREE.Color(); this.fogColor = new THREE.Color();
     this.night = 0;
     const geo = new THREE.SphereGeometry(1, 48, 24);
-    this.u = { uSun: { value: this.sunDir }, uZ: { value: this.zenith }, uH: { value: this.horizon }, uSunC: { value: new THREE.Color() }, uNight: { value: 0 }, uMoon: { value: new THREE.Vector3() }, uMoonVis: { value: 1 } };
+    this.u = { uSun: { value: this.sunDir }, uZ: { value: this.zenith }, uH: { value: this.horizon }, uSunC: { value: new THREE.Color() }, uNight: { value: 0 }, uMoon: { value: new THREE.Vector3() }, uMoonVis: { value: 1 }, uOver: { value: 0 } };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u, side: THREE.BackSide, depthWrite: false, depthTest: false,
       vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position * 1000.0, 1.0); gl_Position = p.xyww; }`,
       fragmentShader: `
-        uniform vec3 uSun; uniform vec3 uZ; uniform vec3 uH; uniform vec3 uSunC; uniform float uNight; uniform vec3 uMoon; uniform float uMoonVis;
+        uniform vec3 uSun; uniform vec3 uZ; uniform vec3 uH; uniform vec3 uSunC; uniform float uNight; uniform vec3 uMoon; uniform float uMoonVis; uniform float uOver;
         varying vec3 vDir;
         float h3(vec3 p){ p = fract(p * 0.3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
         void main(){
@@ -64,11 +64,11 @@ export class Sky {
           vec3 col = mix(hz, uZ, t);
           col = mix(col, uH * 0.55 + vec3(0.02,0.04,0.07), smoothstep(0.0, -0.25, y));
           float s = max(dot(d, uSun), 0.0);
-          col += uSunC * (pow(s, 1800.0) * 40.0 + pow(s, 64.0) * 0.35 + pow(s, 6.0) * 0.12) * (1.0 - uNight * 0.85);
+          col += uSunC * (pow(s, 1800.0) * 40.0 + pow(s, 64.0) * 0.35 + pow(s, 6.0) * 0.12) * (1.0 - uNight * 0.85) * (1.0 - 0.97 * uOver);   // (behind a storm's deck: gone)
           if (uNight > 0.01) {
             vec3 q = floor(d * 260.0);
             float st = step(0.9965, h3(q)) * smoothstep(0.0, 0.25, y);
-            col += vec3(st) * uNight * (0.6 + 0.4 * h3(q + 3.0));
+            col += vec3(st) * uNight * (0.6 + 0.4 * h3(q + 3.0)) * (1.0 - uOver);
           }
           // the moon, lit from the real sun direction, so it shows the right phase (and can hang in the daytime sky)
           float m = dot(d, uMoon);
@@ -78,10 +78,10 @@ export class Sky {
             vec3 nrm = normalize(off / R - uMoon * sqrt(max(0.0, 1.0 - r * r)));   // the near face: a crescent stays a crescent, a full moon is full
             float lit = smoothstep(-0.05, 0.12, dot(nrm, uSun));
             vec3 mc = vec3(0.86, 0.88, 0.93) * (0.05 + 0.95 * lit) * (0.9 + 0.1 * h3(floor(nrm * 40.0)));
-            float vis = mix(0.22, 2.4, uNight) * uMoonVis * smoothstep(-0.02, 0.04, y);
+            float vis = mix(0.22, 2.4, uNight) * uMoonVis * smoothstep(-0.02, 0.04, y) * (1.0 - 0.92 * uOver);
             col = mix(col, col + mc * vis, disc);
           }
-          col += vec3(0.85, 0.88, 0.95) * pow(max(m, 0.0), 40.0) * 0.12 * uNight * uMoonVis;
+          col += vec3(0.85, 0.88, 0.95) * pow(max(m, 0.0), 40.0) * 0.12 * uNight * uMoonVis * (1.0 - uOver);
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -152,7 +152,7 @@ export class Sky {
           float self = mix(0.5, 1.0, vRel) * mix(0.78, 1.0, smoothstep(-0.7, 0.5, q.y));
           vec3 col = uAmb * (0.5 + 0.3 * vRel) + uSunC * (0.12 + 0.6 * lam) * self;
           col += uSunC * r2 * r2 * max(0.0, -vSunV.z) * 0.4;   // the sun behind it: a bright rim
-          col *= 1.0 - uStorm * 0.5;
+          col *= 1.0 - uStorm * 0.68;
           gl_FragColor = vec4(col, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -269,8 +269,16 @@ export class Sky {
     const h = this.hour;
     const { a, b, t } = this.pal(this.palHour(h));
     this.zenith.copy(a.z).lerp(b.z, t); this.horizon.copy(a.hz).lerp(b.hz, t); this.fogColor.copy(a.fog).lerp(b.fog, t);
-    const sk = Math.max(this.storm || 0, (this.wet || 0) * 0.45);   // overcast: the whole sky goes slate grey
-    if (sk > 0.01) { const gr = (this.skyGrey || (this.skyGrey = new THREE.Color())).setRGB(0.34, 0.38, 0.43).multiplyScalar(1 - (this.night || 0) * 0.85); this.zenith.lerp(gr, sk * 0.8); this.horizon.lerp(gr, sk * 0.7); }
+    // overcast: under a squall the sky goes slate grey; under a storm dark slate, darkest overhead (v84: a storm stopped at
+    // the squall's light grey, so it never looked like one)
+    const sk = Math.max(this.storm || 0, (this.wet || 0) * 0.45);
+    if (sk > 0.01) {
+      const nk = 1 - (this.night || 0) * 0.85, st = this.storm || 0;
+      const gz = (this.skyGreyZ ||= new THREE.Color()).setRGB(0.34, 0.38, 0.43).lerp(this.stormZ ||= new THREE.Color(0.045, 0.05, 0.06), st).multiplyScalar(nk);
+      const gh = (this.skyGreyH ||= new THREE.Color()).setRGB(0.34, 0.38, 0.43).lerp(this.stormH ||= new THREE.Color(0.09, 0.097, 0.11), st).multiplyScalar(nk);
+      this.zenith.lerp(gz, sk * 0.92); this.horizon.lerp(gh, sk * 0.88);
+    }
+    this.u.uOver.value = Math.min(1, Math.max(this.storm || 0, (this.wet || 0) * 0.8));
     const sunC = a.sc.clone().lerp(b.sc, t), si = lerp(a.si, b.si, t);
     // the real sun for today's date: in December it rises about 6:55, peaks ~47° up in the south and sets about 5:45
     const Hs = (h + this.solarOff - 12) * 15 * RAD;
@@ -292,7 +300,7 @@ export class Sky {
     const alt = Math.max(0, cam.y), wet = this.wet || 0;
     this.fog.density = 1.45e-5 * (1 - Math.min(0.6, alt / 8000)) * (1 + wet * 7);
     if (wet > 0.01) {   // inside a rain squall: grey, dim and close
-      this.fog.color.lerp(new THREE.Color(0.55, 0.6, 0.65).multiplyScalar(1 - this.night * 0.8), wet * 0.7);
+      this.fog.color.lerp(new THREE.Color(0.36, 0.4, 0.44).multiplyScalar(1 - this.night * 0.8), wet * 0.7);
       this.sun.intensity *= 1 - wet * 0.55; this.hemi.intensity *= 1 - wet * 0.25;
     }
     // vog: Kīlauea's haze, carried by the trades round Ka Lae and back up the Kona coast, trapped under the inversion. On
@@ -309,9 +317,9 @@ export class Sky {
       }
     }
     const storm = this.storm || 0;
-    if (storm > 0.01) {   // a storm: slate-grey, low and dark
-      this.fog.color.lerp(new THREE.Color(0.32, 0.36, 0.41).multiplyScalar(1 - this.night * 0.85), storm * 0.75);
-      this.fog.density *= 1 + storm * 1.6; this.sun.intensity *= 1 - storm * 0.6; this.hemi.intensity *= 1 - storm * 0.35;
+    if (storm > 0.01) {   // a storm: dark slate, low and close, and the daylight goes with it (v84: all of it darker)
+      this.fog.color.lerp(new THREE.Color(0.1, 0.11, 0.125).multiplyScalar(1 - this.night * 0.85), storm * 0.85);
+      this.fog.density *= 1 + storm * 2.2; this.sun.intensity *= 1 - storm * 0.82; this.hemi.intensity *= 1 - storm * 0.5;
     }
     if (this.flash > 0.01) {   // lightning lights up everything for a blink
       const f = this.flash * (0.6 + 0.4 * Math.sin(this.flash * 40)); this.hemi.intensity += f * 1.8; this.fog.color.lerp(new THREE.Color(0.85, 0.88, 1), f * 0.5);

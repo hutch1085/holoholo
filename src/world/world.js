@@ -39,12 +39,12 @@ const LAND_FILLS = [
   [[21.442926, -157.81148], [21.443747, -157.810329], [21.44381, -157.809983], [21.442792, -157.810137], [21.442524, -157.810511], [21.442238, -157.810953]],
 ];
 
-// each region's islands, west/south/east/north in degrees with about 3 km to spare (for World.isleDist)
+// each region's islands: name, then west/south/east/north in degrees with about 3 km to spare (World.isleDist, islandAt)
 const ISLES = {
-  kauai: [[-159.82, 21.84, -159.26, 22.27], [-160.28, 21.74, -160.02, 22.05], [-160.58, 21.62, -160.50, 21.69]],   // Kauaʻi; Niʻihau and Lehua; Kaʻula
-  oahu: [[-158.32, 21.22, -157.61, 21.75]],
-  maui: [[-157.35, 21.02, -156.67, 21.25], [-157.10, 20.69, -156.77, 20.96], [-156.73, 20.54, -155.94, 21.07], [-156.73, 20.47, -156.50, 20.64]],   // Molokaʻi, Lānaʻi, Maui (and Molokini), Kahoʻolawe
-  hawaii: [[-156.10, 18.87, -154.77, 20.31]],
+  kauai: [['Kauaʻi', -159.82, 21.84, -159.26, 22.27], ['Niʻihau', -160.28, 21.74, -160.02, 22.05], ['Kaʻula', -160.58, 21.62, -160.50, 21.69]],   // (Niʻihau with Lehua)
+  oahu: [['Oʻahu', -158.32, 21.22, -157.61, 21.75]],
+  maui: [['Molokaʻi', -157.35, 21.02, -156.67, 21.25], ['Lanaʻi', -157.10, 20.69, -156.77, 20.96], ['Maui', -156.73, 20.54, -155.94, 21.07], ['Kahoʻolawe', -156.73, 20.47, -156.50, 20.64]],   // (Maui with Molokini)
+  hawaii: [['Hawaiʻi Island', -156.10, 18.87, -154.77, 20.31]],
 };
 export class World {
   constructor(canvas) {
@@ -190,15 +190,28 @@ export class World {
   // how far (m) to the nearest island of region k (0 when on one): the pre-load in streamRegions measures to these and not
   // to the region's one rectangle (v83: Maui Nui's, round Molokaʻi to Maui and the channels between, reaches to about
   // 16 km from Punahou, so every Honolulu start downloaded all of Maui, 7 MB, while the title screen was up)
-  isleDist(k, x, z) {
-    const B = (this.isleBoxes ||= Object.fromEntries(Object.entries(ISLES).map(([r, bs]) => [r, bs.map(([w, s, e, n]) => {
+  isleBox() {
+    return (this.isleBoxes ||= Object.fromEntries(Object.entries(ISLES).map(([r, bs]) => [r, bs.map(([name, w, s, e, n]) => {
       const p = [lonLatToWorld(w, s), lonLatToWorld(e, s), lonLatToWorld(w, n), lonLatToWorld(e, n)];
-      return [Math.min(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[0])), Math.max(...p.map((q) => q[1]))];
-    })])))[k];
+      const b = [Math.min(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[0])), Math.max(...p.map((q) => q[1]))];
+      return { name, b, cx: (b[0] + b[2]) / 2, cz: (b[1] + b[3]) / 2 };
+    })])));
+  }
+  isleDist(k, x, z) {
+    const B = this.isleBox()[k];
     if (!B) return this.regionDist(k, x, z);
     let d = Infinity;
-    for (const b of B) d = Math.min(d, Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - z, 0, z - b[3])));
+    for (const { b } of B) d = Math.min(d, Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - z, 0, z - b[3])));
     return d;
+  }
+  // the island at (x, z) by name, or null out at sea (v84: arriving on Molokaʻi said "Welcome to Maui Nui", the region)
+  islandAt(x, z) {
+    let best = null, bd = Infinity;
+    for (const k in this.isleBox()) for (const I of this.isleBox()[k]) {
+      const b = I.b; if (x < b[0] || x > b[2] || z < b[1] || z > b[3]) continue;
+      const d = Math.hypot(x - I.cx, z - I.cz); if (d < bd) { bd = d; best = I.name; }   // (where two boxes overlap, the nearer middle)
+    }
+    return best;
   }
   regionDist(k, x, z) { const b = this.meta.regions[k].bounds; const dx = Math.max(b[0] - x, 0, x - b[2]), dz = Math.max(b[1] - z, 0, z - b[3]); return Math.hypot(dx, dz); }
   async loadRegion(k, onStage) {

@@ -53,12 +53,76 @@ export class Weather {
     CHANNELS = CHANNEL_LL.map(([lo, la, r, b, n]) => { const [x, z] = lonLatToWorld(lo, la); return { x, z, r, b, n }; });   // after the projection is loaded
     this.t = 0; this.wx = TRADE[0] * 7; this.wz = TRADE[1] * 7; this.speed = 7; this.channel = null; this.rain = 0; this.squalls = [];
     this.curtainTex = rainTexture(); this.spawnT = 20; this.drift = 0.22;
-    // rain streaks around the camera
-    const N = 1400, pos = new Float32Array(N * 6);
-    for (let i = 0; i < N; i++) { const x = (Math.random() - 0.5) * 80, y = Math.random() * 100, z = (Math.random() - 0.5) * 80; pos.set([x, y, z, x, y - 1.6, z], i * 6); }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.drops = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xc9d6e0, transparent: true, opacity: 0, depthWrite: false }));
-    this.drops.frustumCulled = false; this.group.add(this.drops); this.dropY = 0;
+    // rain streaks around the camera: thin strips turned to face it, bright at the head and fading up the tail (v84: they
+    // were 1-pixel lines, hard to see at all on a phone). About a centimetre wide close up, never under a pixel far off,
+    // in a 24 m band round eye level where they can be seen (they were spread up a 100 m column). (The renderer keeps a
+    // logarithmic depth buffer: a shader of our own needs the logdepthbuf chunks, or it hides behind everything but sky)
+    const N = 2400, pos = new Float32Array(N * 12), cor = new Float32Array(N * 8), idx = new Uint16Array(N * 6);
+    for (let i = 0; i < N; i++) {
+      const x = (Math.random() - 0.5) * 80, y = Math.random() * 24, z = (Math.random() - 0.5) * 80;
+      for (let c = 0; c < 4; c++) pos.set([x, y, z], i * 12 + c * 3);
+      cor.set([-1, 0, 1, 0, 1, 1, -1, 1], i * 8);
+      const v = i * 4; idx.set([v, v + 1, v + 2, v, v + 2, v + 3], i * 6);
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('corner', new THREE.BufferAttribute(cor, 2)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    this.drops = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(0xdbe4ec) }, uOpacity: { value: 0 }, uLen: { value: 1.6 }, uWidth: { value: 0.012 }, uPx: { value: 0.002 }, uFall: { value: 0 }, uSpan: { value: 24 } },
+      vertexShader: `#include <common>
+        #include <logdepthbuf_pars_vertex>
+        attribute vec2 corner; uniform float uLen; uniform float uWidth; uniform float uPx; uniform float uFall; uniform float uSpan; varying float vA;
+        void main() {
+          vec3 c = (modelMatrix * vec4(position.x, mod(position.y - uFall, uSpan), position.z, 1.0)).xyz, down = normalize((modelMatrix * vec4(0.0, -1.0, 0.0, 0.0)).xyz);
+          vec3 v = cameraPosition - c; float d = length(v);
+          vec3 sd = cross(down, v / max(d, 1e-3)); float sl = length(sd); sd = sl > 1e-4 ? sd / sl : vec3(1.0, 0.0, 0.0);
+          vec3 p = c + sd * (corner.x * 0.5 * max(uWidth, d * uPx)) + down * (corner.y * uLen);
+          vA = (0.25 + 0.75 * corner.y) * smoothstep(1.0, 3.5, d) * (1.0 - smoothstep(30.0, 55.0, d));
+          gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+          #include <logdepthbuf_vertex>
+        }`,
+      fragmentShader: `#include <common>
+        #include <logdepthbuf_pars_fragment>
+        uniform vec3 uColor; uniform float uOpacity; varying float vA;
+        void main() {
+          #include <logdepthbuf_fragment>
+          gl_FragColor = vec4(uColor, uOpacity * vA);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false,
+    }));
+    this.drops.frustumCulled = false; this.group.add(this.drops);
+    // splashes on the ground in front of the camera: little rings that open and fade where drops land (v84), so rain
+    // shows on the road being ridden and not only against the sky. Each lands on the real ground (or the sea) and, once
+    // played out, lands again somewhere new; heavier rain brings them back sooner
+    const M = 240, sp = new Float32Array(M * 12), sc = new Float32Array(M * 8), st = new Float32Array(M * 4).fill(-9), si = new Uint16Array(M * 6);
+    for (let i = 0; i < M; i++) { sc.set([-1, -1, 1, -1, 1, 1, -1, 1], i * 8); const v = i * 4; si.set([v, v + 2, v + 1, v, v + 3, v + 2], i * 6); }   // (wound to face up)
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setAttribute('corner', new THREE.BufferAttribute(sc, 2)); sg.setAttribute('t0', new THREE.BufferAttribute(st, 1)); sg.setIndex(new THREE.BufferAttribute(si, 1));
+    this.splash = new THREE.Mesh(sg, new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(0xe6edf3) }, uOpacity: { value: 0 } },
+      vertexShader: `#include <common>
+        #include <logdepthbuf_pars_vertex>
+        attribute vec2 corner; attribute float t0; uniform float uTime; varying vec2 vUv; varying float vAge;
+        void main() {
+          float age = clamp((uTime - t0) / 0.42, 0.0, 1.0); vAge = age; vUv = corner;
+          float r = mix(0.03, 0.13, sqrt(age));
+          gl_Position = projectionMatrix * viewMatrix * vec4(position + vec3(corner.x * r, 0.03, corner.y * r), 1.0);
+          #include <logdepthbuf_vertex>
+        }`,
+      fragmentShader: `#include <common>
+        #include <logdepthbuf_pars_fragment>
+        uniform vec3 uColor; uniform float uOpacity; varying vec2 vUv; varying float vAge;
+        void main() {
+          #include <logdepthbuf_fragment>
+          float d = length(vUv), ring = smoothstep(0.58, 0.78, d) * (1.0 - smoothstep(0.82, 1.0, d));
+          float hit = (1.0 - smoothstep(0.0, 0.4, d)) * (1.0 - smoothstep(0.0, 0.3, vAge));
+          float a = max(ring, hit) * (1.0 - vAge) * uOpacity; if (a < 0.01) discard;
+          gl_FragColor = vec4(uColor, a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false,
+    }));
+    this.splash.frustumCulled = false; this.splash.visible = false; this.group.add(this.splash); this.splT = 0;
     // rainbow: an annulus at the anti-solar point, 42 degrees out
     const ring = new THREE.RingGeometry(0.95, 1.0, 160, 1, 0, Math.PI * 2);
     this.bow = new THREE.Mesh(ring, new THREE.ShaderMaterial({
@@ -186,12 +250,33 @@ export class Weather {
     if (this.rain > 0.3 && this.toastT <= 0 && S < 0.3) { this.toastT = 180; g.ui.toast('Passing squall — liquid sunshine, gusty trades'); this.wasWet = true; }
     this.toastT -= dt;
     // rain streaks follow the camera
-    this.drops.material.opacity = this.rain * (0.45 + S * 0.25); this.drops.visible = this.rain > 0.02;
+    const DU = this.drops.material.uniforms;
+    DU.uOpacity.value = Math.min(0.9, this.rain * (0.55 + S * 0.35)); this.drops.visible = this.rain > 0.02;
     // the streaks take the light of the hour: full-bright drops on a night sky read as stars through the storm
-    { const nt = sky.night || 0, k = 1 - nt * 0.72; if (Math.abs(k - (this.dropK ?? -1)) > 0.01) { this.dropK = k; this.drops.material.color.setHex(0xc9d6e0).multiplyScalar(k); } }
+    { const nt = sky.night || 0, k = 1 - nt * 0.72; if (Math.abs(k - (this.dropK ?? -1)) > 0.01) { this.dropK = k; DU.uColor.value.setHex(0xdbe4ec).multiplyScalar(k); } }
     this.drops.scale.set(1 - S * 0.5, 1, 1 - S * 0.5);   // the same drops packed closer: a downpour
-    const dq = g.save && g.save.settings && g.save.settings.quality === 0 ? 700 : 1400; if (this.dropN !== dq) { this.dropN = dq; this.drops.geometry.setDrawRange(0, dq * 2); }   // phones: half the streaks
-    if (this.drops.visible) { this.dropY = (this.dropY + dt * (32 + S * 14)) % 50; this.drops.position.set(cam.x, cam.y - 25 - this.dropY, cam.z); this.drops.rotation.z = this.wx * (0.01 + S * 0.025); this.drops.rotation.x = -this.wz * (0.01 + S * 0.025); }   // sideways in a storm
+    DU.uLen.value = 1.6 * (1 + S * 0.35);   // falling harder: longer streaks
+    // the splashes: only with the camera near the ground (not from a helicopter up high)
+    { const H = g.world.heights, gy = H.h(cam.x, cam.z), on = this.rain > 0.12 && cam.y - Math.max(gy, 0) < 40;
+      this.splash.visible = on;
+      if (on) {
+        const SU = this.splash.material.uniforms, geo2 = this.splash.geometry, P2 = geo2.attributes.position, T2 = geo2.attributes.t0, n = g.save && g.save.settings && g.save.settings.quality === 0 ? 150 : 240;
+        this.splT += dt; SU.uTime.value = this.splT; SU.uOpacity.value = Math.min(0.7, this.rain - 0.1); SU.uColor.value.setHex(0xe6edf3).multiplyScalar(this.dropK ?? 1);
+        geo2.setDrawRange(0, n * 6);
+        const f = g.world.camera.getWorldDirection(this.fwd ||= new THREE.Vector3()), fa = Math.atan2(f.z, f.x), gap = 0.6 * (1 - Math.min(1, this.rain));
+        let moved = false;
+        for (let i = 0; i < n; i++) {
+          if (this.splT < T2.array[i * 4] + 0.42) continue;   // (still playing, or not landed yet)
+          const a = fa + (this.rnd() - 0.5) * 2.2, d = 1.5 + Math.pow(this.rnd(), 0.7) * 15, x = cam.x + Math.cos(a) * d, z = cam.z + Math.sin(a) * d, y = Math.max(H.h(x, z), 0), t = this.splT + this.rnd() * (0.05 + gap);
+          for (let c = 0; c < 4; c++) { P2.array.set([x, y, z], (i * 4 + c) * 3); T2.array[i * 4 + c] = t; }
+          moved = true;
+        }
+        if (moved) { P2.needsUpdate = true; T2.needsUpdate = true; }
+      }
+    }
+    { const c = g.world.camera, H = g.world.renderer.domElement.height || 1; DU.uPx.value = 1.25 * 2 * Math.tan((c.fov || 60) * Math.PI / 360) / H; }   // (a streak's least width, in metres per metre away)
+    const dq = g.save && g.save.settings && g.save.settings.quality === 0 ? 1400 : 2400; if (this.dropN !== dq) { this.dropN = dq; this.drops.geometry.setDrawRange(0, dq * 6); }   // phones: half the streaks
+    if (this.drops.visible) { DU.uFall.value = (DU.uFall.value + dt * (32 + S * 14)) % 2400; this.drops.position.set(cam.x, cam.y - 4, cam.z); this.drops.rotation.z = this.wx * (0.01 + S * 0.025); this.drops.rotation.x = -this.wz * (0.01 + S * 0.025); }   // sideways in a storm
 
     // rainbow: sun behind you, a squall in front of you
     const sun = sky.sunDir, anti = new THREE.Vector3(-sun.x, -sun.y, -sun.z);
