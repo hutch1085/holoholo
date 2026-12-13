@@ -612,20 +612,26 @@ export class Boat extends Vehicle {
     const wb2 = W.height(nx + fx * 6, nz + fz * 6), ws2 = W.height(nx - fx * 6, nz - fz * 6);
     const wl = W.height(nx + fz * 1.2, nz - fx * 1.2), wr = W.height(nx - fz * 1.2, nz + fx * 1.2);
     const plane = Math.min(0.45, Math.max(0, this.speed) * 0.01);
-    const span = Math.min(1, sp / 25), target = (wy + wb + ws) / 3 * (1 - span * 0.5) + (wy + wb + ws + wb2 + ws2) / 5 * (span * 0.5) + plane;
+    // in time-lapse the trip runs several steps a frame and the boat meets the swell that many times faster: it rides it
+    // smaller (×1/√ of the speed-up) and doesn't leave the water (v85: at ×5 it shook, hopping off every other wave)
+    const calm = (g.timelapse || 1) > 1 ? 1 / Math.sqrt(g.timelapse) : 1;
+    const span = Math.min(1, sp / 25), target = ((wy + wb + ws) / 3 * (1 - span * 0.5) + (wy + wb + ws + wb2 + ws2) / 5 * (span * 0.5)) * calm + plane;
+    // less air (v85): it takes a sharper crest to leave the water, it leaves with half the climb (a metre or so at most),
+    // comes down sooner, and at speed it follows the chop more smoothly. Flat out on a lively sea it was out of the water
+    // 74% of the time, 28 hops a minute and one 18 m up; now about 7%, and a hop of over a metre every 13 s or so
     if (!this.air) {
       const sv = (target - this.y) / Math.max(dt, 1e-3);
-      if (sv - this.vy < -GRAV * dt * 2.4 && this.vy > 2.2 / R.swell && sp > 22) { this.air = true; this.y += this.vy * dt; }
-      else { this.vy = damp(this.vy, sv, 12, dt); this.y = damp(this.y, target, 14, dt); }
+      if (calm === 1 && sv - this.vy < -GRAV * dt * 2.4 && this.vy > 4.5 / R.swell && sp > 24) { this.air = true; this.vy = Math.min(this.vy * 0.5, 5); this.y += this.vy * dt; }   // (a hop: about a metre at most)
+      else { this.vy = damp(this.vy, sv, 12 - 4 * span, dt); this.y = damp(this.y, target, 14 - 5 * span, dt); }
     } else {
-      this.vy -= GRAV * dt; this.y += this.vy * dt;
+      this.vy -= GRAV * 1.3 * dt; this.y += this.vy * dt;
       if (this.y - target < 0.35 && this.vy < 1.2 && this.vy > -2.5) { this.air = false; this.vy = damp(this.vy, 0, 10, dt); }   // skimming hops just stick to the chop
       else if (this.y <= target) { const imp = -this.vy; this.air = false; this.vy = 0; this.y = target; this.splashCD = this.splashCD || 0; if (imp > 4.5 && performance.now() > this.splashCD) { this.splashCD = performance.now() + 650; g.fx.emit('splash', nx, 0.3, nz, 0, 4, 0, 14, 2.5); g.audio.splash(Math.min(1, imp / 10)); if (imp > 5.5 && g.onBump) g.onBump(imp); } }
     }
     this.pos.y = this.y;
-    const pt = Math.atan2(wb - ws, 6) * 0.8 * Math.min(1.2, R.swell * 0.4 + 0.6) + (this.air ? -0.05 : 0.04 + 0.06 * I.throttle * Math.min(1, sp / 15) - 0.02 * Math.min(1, sp / 40) + (this.boosting ? 0.035 : 0));   // boost: the bow comes up
+    const pt = Math.atan2(wb - ws, 6) * 0.8 * Math.min(1.2, R.swell * 0.4 + 0.6) * calm + (this.air ? -0.05 : 0.04 + 0.06 * I.throttle * Math.min(1, sp / 15) - 0.02 * Math.min(1, sp / 40) + (this.boosting ? 0.035 : 0));   // boost: the bow comes up
     this.pitch = damp(this.pitch, -pt, 6, dt);
-    this.roll = damp(this.roll, Math.atan2(wr - wl, 2.4) * 0.8 * Math.min(1.2, R.swell * 0.4 + 0.6) + I.steer * Math.min(1, sp / 20) * 0.22, 5, dt);
+    this.roll = damp(this.roll, Math.atan2(wr - wl, 2.4) * 0.8 * Math.min(1.2, R.swell * 0.4 + 0.6) * calm + I.steer * Math.min(1, sp / 20) * 0.22, 5, dt);
     if (Wd && Wd.storm > 0.3 && sp > 8 && !this.air && wb - wy > 0.25 && Math.random() < dt * 9)   // burying the bow in a big sea: green water and spray
       g.fx.emit('spray', nx + fx * 3.2, this.y + 0.8, nz + fz * 3.2, fx * sp * 0.35 + Wd.wx * 0.4, 4 + Math.random() * 3, fz * sp * 0.35 + Wd.wz * 0.4, 6, 1.3);
     // fx

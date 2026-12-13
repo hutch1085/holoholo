@@ -342,6 +342,21 @@ export class World {
     }
     return false;
   }
+  // how far (m) from (x, z) to the nearest edge of a drivable road at ground level, looking out to max metres (Infinity
+  // when none is that close): the same roads onPavement means (v85: trees size their crowns to the verge by it)
+  roadEdgeDist(x, z, max = 10) {
+    let best = Infinity;
+    for (const rn of this.roadNets()) for (const f of rn.query(x - max - 1, z - max - 1, x + max + 1, z + max + 1)) {
+      if (rn.ea[f] < 0 || rn.ec[f] > 6 || (rn.ef[f] & 3)) continue;
+      const w = (rn.ew ? rn.ew[f] : RW[rn.ec[f]]) / 2, s = rn.es[f], np = rn.np[f], xy = rn.xy;
+      for (let i = 0; i < np - 1; i++) {
+        const ax = xy[(s + i) * 2], az = xy[(s + i) * 2 + 1], dx = xy[(s + i + 1) * 2] - ax, dz = xy[(s + i + 1) * 2 + 1] - az, l2 = dx * dx + dz * dz || 1e-9;
+        let t = ((x - ax) * dx + (z - az) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const d = Math.hypot(ax + dx * t - x, az + dz * t - z) - w; if (d < best) best = d;
+      }
+    }
+    return best;
+  }
   inlandWet(x, z, pad = 0) { for (const k in this.inland) { const w = this.inland[k].wet(x, z, pad); if (w) return w; } return null; }
   resize(w, h) { this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.userData.vw = w; this.camera.userData.vh = h; this.camera.updateProjectionMatrix(); }   // (vw/vh: the view's size for per-frame code, without reading the DOM every frame)
   setQuality(q) {

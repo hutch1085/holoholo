@@ -520,15 +520,23 @@ export class Game {
     if (this.missions.active && this.missions.active.story) flow *= 0.25;
     if (this.partyHold > 0) { this.partyHold -= dt; flow = 0; }   // (the finale's sunset on the beach stays a few minutes)
     w.update((simDt || dt * 0.25) * tl, focus, flow / tl);
-    if (simDt > 0) {
+    // behind a pause (the Menu, the map, a job's card, a talk) the sea life, the birds and the rain carry on at the sea's
+    // own quarter speed (v85: they stopped dead while the water kept moving, so a whale caught mid-breach hung in the air
+    // over a moving sea, and the rain stood still)
+    const amb = simDt || dt * 0.25, go = simDt > 0;
+    if (go) {
       this.traffic.update(simDt, focus, v.kind === 'bike' ? v : null);   // drivers stop for a downed rider too
       this.people.update(simDt, focus);
-      this.wildlife.update(simDt * tl, focus);
-      this.ambient2.update(simDt * Math.min(tl, 2), focus);
-      this.birds.update(simDt * Math.min(tl, 2), focus);
+    }
+    this.wildlife.update(amb * tl, focus);
+    if (go) this.ambient2.update(simDt * Math.min(tl, 2), focus);
+    this.birds.update(amb * Math.min(tl, 2), focus);
+    if (go) {
       this.features.update(simDt * Math.min(tl, 2), focus);
       this.volcano.update(simDt * Math.min(tl, 2), focus);
-      this.weather.update(simDt * Math.min(tl, 3), focus, w.camera.position);
+    }
+    this.weather.update(amb * Math.min(tl, 3), focus, w.camera.position);
+    if (go) {
       for (let k = 0; k < tl; k++) this.missions.update(simDt);
       this.discover(simDt);
       this.sights.update(simDt);

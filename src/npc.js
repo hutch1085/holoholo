@@ -695,6 +695,7 @@ export class Wildlife {
     return c > 0.72 ? 'ahead' : c < -0.6 ? 'behind you' : s > 0 ? 'on your left' : 'on your right';
   }
   saw(kind, x, z) {
+    if (this.g.menu > 0) return;   // (behind a pause the call-out waits: it comes when play does)
     this.seen = this.seen || new Set(); if (this.seen.has(kind)) return; this.seen.add(kind);
     const g = this.g, side = x === undefined ? '' : ' ' + this.sideOf(x, z);
     const T = { whale: `Kohola! A humpback whale${side}${g.world.sky.whaleSeason ? ' — it\u2019s whale season' : ''}`, breach: `Kohola! A humpback just breached${side}`, dolphin: `Naiʻa! Spinner dolphins${side}`,

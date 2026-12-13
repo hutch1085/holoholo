@@ -254,7 +254,14 @@ export class Vegetation {
       if (lawn.length && lawn.some((a) => pl.inside(a, x, z)) && rnd() > 0.1) continue;
       const sp = this.sp[this.species(h, sandy, dry, rnd, x, z)];
       if (!sp) continue;
-      const th = sp.h[0] + rnd() * (sp.h[1] - sp.h[0]);
+      let th = sp.h[0] + rnd() * (sp.h[1] - sp.h[0]);
+      // beside a road the crown fits the verge: it may reach 0.75 m over the edge and no more, unless it's all up out of the
+      // way, as a palm's is (v85: wide crowns 7-9 m across stood 3-7 m off the edge and spread over the lanes, 2.6% of the
+      // trees near roads). A tree that would have to shrink below a tree's size isn't planted there at all
+      if ((sp.cy - sp.cr) * th < 4.5 && this.w.roadEdgeDist) {
+        const re = this.w.roadEdgeDist(x, z, sp.cr * th);
+        if (re < sp.cr * th - 0.75) { th = (re + 0.75) / sp.cr; if (th < Math.max(3.5, sp.h[0] * 0.5)) continue; }
+      }
       L.push(sp, x - n.b[0], h - 0.25, z - n.b[1], th, rnd() * 6.283, 0.95 + rnd() * 0.25);
     }
     this.instance(n, L, true);
