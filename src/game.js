@@ -640,15 +640,20 @@ export class Game {
     // (then the welcome card: what the game is, what to do first, the controls — before the first lesson card)
     if (!L || F.t >= F.dur || v.pos.distanceTo(F.p0) > 12) { this.introFly = null; if (this.newcomer && !this.save.welcomed && this.coach) this.coach.welcome(); return; }
     const fr = L.rides.find(r => r.k === 'ferris') || { x: L.center[0], z: L.center[1] }, H = this.world.heights, gy = Math.max(0, H.h(fr.x, fr.z));
-    if (!F.s) {
-      const dx = fr.x - v.pos.x, dz = fr.z - v.pos.z, d = Math.hypot(dx, dz) || 1, a = Math.atan2(dx, dz) + 1.9;
-      F.s = new THREE.Vector3(fr.x + Math.sin(a) * 78, gy + 42, fr.z + Math.cos(a) * 78); F.l = new THREE.Vector3(fr.x, gy + 11, fr.z); F.a = a;
-    }
+    if (!F.s) { const o = this.introPose(v); F.s = o.s; F.l = o.l; F.a = o.a; }
     const u = Math.min(1, F.t / F.dur), e = u * u * (3 - 2 * u), endP = cam.position.clone(), endL = new THREE.Vector3(v.pos.x, v.pos.y + 1.1, v.pos.z);
     // round the wheel first, then down to the bike
     const a = F.a - 1.4 * Math.min(1, u * 1.6), R = 78 - 30 * Math.min(1, u * 1.6), orbit = new THREE.Vector3(fr.x + Math.sin(a) * R, gy + 42 - 20 * Math.min(1, u * 1.6), fr.z + Math.cos(a) * R);
     const k = Math.max(0, (u - 0.45) / 0.55), ek = k * k * (3 - 2 * k);
     cam.position.copy(orbit.lerp(endP, ek)); cam.lookAt(F.l.clone().lerp(endL, ek));
+  }
+  // where the opening sweep starts: out from the Ferris wheel, 42 m up, looking at it (null until the fair's plan is in).
+  // The title screen holds its camera here while the islands load (main.js, v86), so the sweep opens on ground that's in.
+  introPose(v = this.player) {
+    const P = this.world.punahou, L = P && P.L; if (!L || !v) return null;
+    const fr = L.rides.find(r => r.k === 'ferris') || { x: L.center[0], z: L.center[1] }, gy = Math.max(0, this.world.heights.h(fr.x, fr.z));
+    const a = Math.atan2(fr.x - v.pos.x, fr.z - v.pos.z) + 1.9;
+    return { a, s: new THREE.Vector3(fr.x + Math.sin(a) * 78, gy + 42, fr.z + Math.cos(a) * 78), l: new THREE.Vector3(fr.x, gy + 11, fr.z) };
   }
   // bike GPS line for the story guide: routed once, re-routed only when you stray well off it
   guideGps(v) {

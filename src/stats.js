@@ -32,11 +32,15 @@ function away() {
   wasHidden = true;
 }
 if (ON) { document.addEventListener('visibilitychange', () => { if (document.hidden) away(); }); addEventListener('pagehide', away); }
-export function loaded() {
+// And since v86 where the rest went, in tenths of a second: the start's map, downloaded and put together (pm), the
+// warm-up behind the poster (pt) and the shaders (ph) — ph: phase times from main.js.
+export function loaded(ph) {
   if (!ON) return;
   readyAt = performance.now();
   if (wasHidden) { hit('ready', quit ? { bk: 1 } : {}); return; }
   let dl = 0;
   try { for (const e of performance.getEntriesByType('resource')) if (e.startTime <= builtAt && e.responseEnd > dl) dl = e.responseEnd; } catch (err) { }
-  hit('ready', dl > 0 ? { s: Math.round(readyAt / 1000), dl: Math.round(dl / 1000) } : { s: Math.round(readyAt / 1000) });
+  const note = { s: Math.round(readyAt / 1000) }; if (dl > 0) note.dl = Math.round(dl / 1000);
+  if (ph) for (const k of ['pm', 'pt', 'ph']) if (ph[k] >= 0) note[k] = Math.round(ph[k] * 10);
+  hit('ready', note);
 }

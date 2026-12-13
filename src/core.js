@@ -105,6 +105,14 @@ export async function fetchPNG(url, expected) {
   return out.subarray(4, 4 + n);
 }
 
+// Hand the page back to the browser between slices of long work (input, the title screen), then carry on at once:
+// a chained setTimeout(0) waits at least 4 ms each time (v86: on a phone the start's map fixes yield a few hundred times)
+const yq = []; let ych = null;
+export function yieldTask() {
+  if (typeof MessageChannel !== 'function') return new Promise((r) => setTimeout(r, 0));
+  if (!ych) { ych = new MessageChannel(); ych.port1.onmessage = () => { const r = yq.shift(); if (r) r(); }; }
+  return new Promise((r) => { yq.push(r); ych.port2.postMessage(0); });
+}
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const smooth = (t) => t * t * (3 - 2 * t);

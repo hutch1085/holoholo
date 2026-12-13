@@ -54,7 +54,7 @@ async function hit(req, env, ctx, url) {
   if (!d || typeof d !== 'object' || !['open', 'ready', 'play', 'quit'].includes(d.e)) return done;
   const sec = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(Math.round(v), 3600) : -1);   // (whole seconds, or −1: none)
   const note = { e: d.e, u: d.u === 1 ? 1 : 0, n: d.n === 1 ? 1 : 0, m: typeof d.m === 'string' ? d.m.slice(0, 8) : '', mob: /Mobi|Android|iPhone|iPad|iPod/i.test(ua) ? 1 : 0,
-    s: sec(d.s), dl: sec(d.dl), bk: d.bk === 1 ? 1 : 0, p: d.p === 1 ? 1 : 0 };
+    s: sec(d.s), dl: sec(d.dl), bk: d.bk === 1 ? 1 : 0, p: d.p === 1 ? 1 : 0, pm: sec(d.pm), pt: sec(d.pt), ph: sec(d.ph) };   // (pm, pt, ph: tenths of a second, v86)
   ctx.waitUntil(env.STATS.get(env.STATS.idFromName('holoholo')).hit(note, req.headers.get('CF-Connecting-IP') || '', ua).catch(() => {}));
   return done;
 }
@@ -256,6 +256,11 @@ const MODES = { story: 'm_story', free: 'm_free', coop: 'm_coop', open: 'm_open'
 const EDGES = [5, 10, 15, 20, 30, 45, 60, 90], RANGES = ['under 5 s', '5–10 s', '10–15 s', '15–20 s', '20–30 s', '30–45 s', '45–60 s', '60–90 s', 'over 90 s'];
 const bucket = (s) => { let i = 0; while (i < EDGES.length && s >= EDGES[i]) i++; return i; };
 const HIST_COLS = ['rp', 'rc', 'dp', 'dc', 'wp', 'wc', 'qp', 'qc'].flatMap((k) => RANGES.map((_, i) => k + i));
+// Where the time went (v86), in finer ranges: m = the start's map, downloaded and put together; t = the warm-up behind the
+// poster; h = the shaders; device as above (mp3: a phone's map took 3–5 s). Kept in a table of their own, a row per day
+// and range (ph): the days table is at 88 columns, and a sum over all of them is one row — the storage's SQL stops at 100.
+const EDGES_P = [1, 2, 3, 5, 8, 12, 20, 30], RANGES_P = ['under 1 s', '1–2 s', '2–3 s', '3–5 s', '5–8 s', '8–12 s', '12–20 s', '20–30 s', 'over 30 s'];
+const bucketP = (tenths) => { let i = 0; while (i < EDGES_P.length && tenths >= EDGES_P[i] * 10) i++; return i; };
 const DAY_COLS = ['opens', 'visitors', 'firsts', 'news', 'phones', 'loaded', 'players', 'plays', 'm_story', 'm_free', 'm_coop', 'm_open', 'backs', 'q_dl', 'q_wu', ...HIST_COLS];
 const hstDay = (t = Date.now()) => new Date(t - 10 * 3600e3).toISOString().slice(0, 10);   // Hawaiʻi: UTC−10, no daylight saving
 const hex = (a) => [...a].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -265,6 +270,7 @@ export class Stats extends DurableObject {
     const q = ctx.storage.sql;
     q.exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
     q.exec('CREATE TABLE IF NOT EXISTS seen (h TEXT PRIMARY KEY, st INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL DEFAULT 0)');
+    q.exec('CREATE TABLE IF NOT EXISTS ph (d TEXT NOT NULL, k TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (d, k))');   // (v86: where the load's time went)
     q.exec(`CREATE TABLE IF NOT EXISTS days (d TEXT PRIMARY KEY, ${DAY_COLS.map((c) => c + ' INTEGER NOT NULL DEFAULT 0').join(', ')})`);
     // columns added since the table was made (v83: the load times), once: meta 'cols' then says how many there are
     if (this.meta('cols') !== String(DAY_COLS.length)) {
@@ -300,7 +306,7 @@ export class Stats extends DurableObject {
     q.exec('INSERT OR IGNORE INTO days (d) VALUES (?)', d);
     const row = q.exec('SELECT st, n FROM seen WHERE h = ?', h).toArray()[0];
     if (row && row.n >= 40) return;
-    let st = row ? row.st : 0; const inc = [];
+    let st = row ? row.st : 0; const inc = [], phs = [];
     if (!row) { inc.push('visitors'); if (note.mob) inc.push('phones'); }
     if (note.e === 'open') {
       inc.push('opens'); st |= 1;
@@ -312,6 +318,7 @@ export class Stats extends DurableObject {
       if (note.s >= 0) {   // (every load is timed, not just a browser's first of the day)
         const k = note.mob ? 'p' : 'c'; inc.push('r' + k + bucket(note.s));
         if (note.dl >= 0 && note.dl <= note.s) inc.push('d' + k + bucket(note.dl), 'w' + k + bucket(note.s - note.dl));
+        for (const [f, c] of [['pm', 'm'], ['pt', 't'], ['ph', 'h']]) if (note[f] >= 0 && note[f] <= note.s * 10 + 10) phs.push(c + k + bucketP(note[f]));   // (v86)
       }
     } else if (note.e === 'quit') {
       if (note.s >= 0) inc.push(note.p ? 'q_wu' : 'q_dl', 'q' + (note.mob ? 'p' : 'c') + bucket(note.s));
@@ -322,6 +329,7 @@ export class Stats extends DurableObject {
     if (row) q.exec('UPDATE seen SET st = ?, n = n + 1 WHERE h = ?', st, h);
     else q.exec('INSERT INTO seen (h, st, n) VALUES (?, ?, 1)', h, st);
     if (inc.length) q.exec(`UPDATE days SET ${inc.map((c) => `${c} = ${c} + 1`).join(', ')} WHERE d = ?`, d);
+    for (const k of phs) q.exec('INSERT INTO ph (d, k, n) VALUES (?, ?, 1) ON CONFLICT (d, k) DO UPDATE SET n = n + 1', d, k);
   }
   async report() {
     const q = this.ctx.storage.sql;
@@ -329,7 +337,9 @@ export class Stats extends DurableObject {
     const sum = (from) => { const o = {}; for (const c of DAY_COLS) o[c] = 0; for (const r of days) if (!from || r.d >= from) for (const c of DAY_COLS) o[c] += r[c]; return o; };
     const today = hstDay(), back = (n) => hstDay(Date.now() - n * 86400e3);
     const all = q.exec(`SELECT ${DAY_COLS.map((c) => `COALESCE(SUM(${c}), 0) AS ${c}`).join(', ')}, MIN(d) AS since FROM days`).toArray()[0];
-    return { today, since: all.since || today, periods: { today: sum(today), week: sum(back(6)), month: sum(back(29)), all }, days: days.slice(0, 30) };
+    const periods = { today: sum(today), week: sum(back(6)), month: sum(back(29)), all };
+    for (const r of q.exec('SELECT d, k, n FROM ph').toArray()) for (const [p, from] of [['today', today], ['week', back(6)], ['month', back(29)], ['all', '']]) if (r.d >= from) periods[p][r.k] = (periods[p][r.k] || 0) + r.n;   // (v86)
+    return { today, since: all.since || today, periods, days: days.slice(0, 30) };
   }
 }
 function statsPage(r) {
@@ -338,13 +348,15 @@ function statsPage(r) {
   const modes = (p) => `story ${f(P[p].m_story)} · free ${f(P[p].m_free)} · co-op ${f(P[p].m_coop)} · ride ${f(P[p].m_open)}`;
   // load times: typical (half the timed loads were quicker) and slow (1 in 10 took longer), read off the ranges
   const hist = (p, k) => RANGES.map((_, i) => Number(P[p][k + i] || 0)), tot = (h) => h.reduce((a, b) => a + b, 0);
-  const at = (h, frac) => { const n = tot(h); if (!n) return '—'; let c = 0; for (let i = 0; i < h.length; i++) { c += h[i]; if (c >= frac * n) return RANGES[i]; } return RANGES[RANGES.length - 1]; };
+  const at = (h, frac, R = RANGES) => { const n = tot(h); if (!n) return '—'; let c = 0; for (let i = 0; i < h.length; i++) { c += h[i]; if (c >= frac * n) return R[i]; } return R[R.length - 1]; };
   const dev = (d, name) => {
     const tr = (t, fn) => `<tr><th>${t}</th>${['week', 'all'].map((p) => `<td>${fn(p)}</td>`).join('')}</tr>`;
     return `<table class="d"><thead><tr><th>${name}</th><th>7 days</th><th>All</th></tr></thead><tbody>`
       + tr('Loads timed', (p) => f(tot(hist(p, 'r' + d)))) + tr('Play ready, typical', (p) => at(hist(p, 'r' + d), 0.5))
       + tr('Play ready, slowest 1 in 10', (p) => at(hist(p, 'r' + d), 0.9)) + tr('Downloads done, typical', (p) => at(hist(p, 'd' + d), 0.5))
-      + tr('Unpacking + warm-up, typical', (p) => at(hist(p, 'w' + d), 0.5)) + tr('Left before Play', (p) => f(tot(hist(p, 'q' + d))))
+      + tr('Unpacking + warm-up, typical', (p) => at(hist(p, 'w' + d), 0.5))
+      + tr('…the start’s map, typical', (p) => at(hist(p, 'm' + d), 0.5, RANGES_P)) + tr('…warm-up behind the poster', (p) => at(hist(p, 't' + d), 0.5, RANGES_P)) + tr('…shaders', (p) => at(hist(p, 'h' + d), 0.5, RANGES_P))
+      + tr('Left before Play', (p) => f(tot(hist(p, 'q' + d))))
       + tr('…typically after', (p) => at(hist(p, 'q' + d), 0.5)) + '</tbody></table>';
   };
   const spread = RANGES.map((t, i) => `<tr><td>${t}</td>${['rp', 'qp', 'rc', 'qc'].map((k) => `<td>${f(P.all[k + i])}</td>`).join('')}</tr>`).join('');
@@ -370,6 +382,7 @@ ${dev('p', 'Phones and tablets')}${dev('c', 'Computers')}
 <b>First visits</b>: browsers here for the first time since counting began, each counted once ever — the closest thing to unique visitors (a cleared browser or a new device counts again).
 <b>Brand new</b>: first visits from browsers that had never played (no save). <b>Finished loading</b> and <b>Pressed Play</b>: visitors who got that far that day.
 <b>Play ready</b>: seconds from opening the page until Play lit up. <b>Downloads done</b>: until the last file the start needed had arrived; <b>unpacking + warm-up</b> is the rest. Only loads that stayed on screen the whole time are timed.
+<b>The start’s map</b>: from the base map being read until the island you start on was downloaded and put together; <b>warm-up behind the poster</b>: building the first view; <b>shaders</b>: the graphics chip’s programs, last — counted from the v86 update on.
 <b>Left before Play</b>: the page was closed or put away (switching apps counts) before Play lit up, after that many seconds; <b>came back</b>: it then finished after all. Load times are counted from the v83 update on.
 No cookies, no IDs, no addresses kept: each day's codes and secret are deleted at midnight.</p></body></html>`;
 }

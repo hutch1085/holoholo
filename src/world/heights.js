@@ -1,6 +1,6 @@
 // Terrain height field: fine z12 tiles (≈36 m) per region, coarse z10 grids (≈143 m) everywhere,
 // and a 9 m coastline mask (OSM coastline) used to carve harbours/beaches accurately.
-import { P } from '../core.js';
+import { P, yieldTask } from '../core.js';
 
 const Z12 = 1048576;   // 256 * 4096 samples per mercator unit
 const Z14 = 4194304;   // 256 * 2^14: the detail patches (≈9 m)
@@ -99,16 +99,58 @@ export class Heights {
   waterPatch(poly, holes = []) { const p = { poly, holes }; this.wpatches.push(p); this.applyWater(p); for (const q of this.patches) this.applyPatch(q); this._ck = -1; this.gen++; }
   applyWater({ poly, holes }) {
     const S = 4194304, px = (x) => (x / P.K + P.MX0) * S, py = (z) => (z / P.K + P.MY0) * S;
-    const pip = (pg, x, z) => { let c = false; for (let a = 0, b = pg.length - 1; a < pg.length; b = a++) { const [xa, za] = pg[a], [xb, zb] = pg[b]; if ((za > z) !== (zb > z) && x < (xb - xa) * (z - za) / (zb - za) + xa) c = !c; } return c; };
+    // (v86: row by row — where each row of cell middles crosses the outline, then the cells between — rather than every
+    // cell of the box testing every edge: 1.8 s of a phone-emulated load on Oʻahu's harbours. A cell is inside when an odd
+    // number of crossings lie beyond it, exactly the old test's rule, with the same arithmetic)
+    const cross = (pg, z, out) => { out.length = 0; for (let a = 0, b = pg.length - 1; a < pg.length; b = a++) { const [xa, za] = pg[a], [xb, zb] = pg[b]; if ((za > z) !== (zb > z)) out.push((xb - xa) * (z - za) / (zb - za) + xa); } return out.sort((p, q) => p - q); };
     let x0 = 1e18, x1 = -1e18, y0 = 1e18, y1 = -1e18; for (const [x, z] of poly) { x0 = Math.min(x0, px(x)); x1 = Math.max(x1, px(x)); y0 = Math.min(y0, py(z)); y1 = Math.max(y1, py(z)); }
-    for (let j = Math.floor(y0); j <= Math.ceil(y1); j++) for (let i = Math.floor(x0); i <= Math.ceil(x1); i++) {
-      const tx = Math.floor(i / 1024), ty = Math.floor(j / 1024), key = tx * 65536 + ty; let t = this.coast.get(key);
-      if (t === undefined || t === 0) continue;                     // unknown tiles use the terrain height; all-sea tiles are fine
-      const x = ((i + 0.5) / S - P.MX0) * P.K, z = ((j + 0.5) / S - P.MY0) * P.K;
-      if (!pip(poly, x, z) || holes.some(h => pip(h, x, z))) continue;
-      if (t === 1) { t = new Uint8Array(131072).fill(255); this.coast.set(key, t); }
-      const ix = i - tx * 1024, iy = j - ty * 1024; t[iy * 128 + (ix >> 3)] &= ~(1 << (7 - (ix & 7)));
+    const i0 = Math.floor(x0), i1 = Math.ceil(x1), xs = [], hs = holes.map(() => []), hk = holes.map(() => 0);
+    for (let j = Math.floor(y0); j <= Math.ceil(y1); j++) {
+      const ty = Math.floor(j / 1024); let any = false;
+      for (let tx = Math.floor(i0 / 1024); tx <= Math.floor(i1 / 1024) && !any; tx++) { const t = this.coast.get(tx * 65536 + ty); any = t !== undefined && t !== 0; }
+      if (!any) continue;                                           // (the row's tiles all unknown or all sea: nothing to do)
+      const z = ((j + 0.5) / S - P.MY0) * P.K;
+      if (!cross(poly, z, xs).length) continue;
+      for (let h = 0; h < holes.length; h++) { cross(holes[h], z, hs[h]); hk[h] = 0; }
+      let k = 0;
+      for (let i = i0; i <= i1; i++) {
+        const x = ((i + 0.5) / S - P.MX0) * P.K;
+        while (k < xs.length && xs[k] <= x) k++;
+        if (((xs.length - k) & 1) === 0) { if (k >= xs.length) break; continue; }   // outside (and past the last crossing: done)
+        let inHole = false;
+        for (let h = 0; h < holes.length; h++) { const H = hs[h]; let q = hk[h]; while (q < H.length && H[q] <= x) q++; hk[h] = q; if ((H.length - q) & 1) inHole = true; }
+        if (inHole) continue;
+        const tx = Math.floor(i / 1024), key = tx * 65536 + ty; let t = this.coast.get(key);
+        if (t === undefined || t === 0) continue;                   // unknown tiles use the terrain height; all-sea tiles are fine
+        if (t === 1) { t = new Uint8Array(131072).fill(255); this.coast.set(key, t); }
+        const ix = i - tx * 1024, iy = j - ty * 1024; t[iy * 128 + (ix >> 3)] &= ~(1 << (7 - (ix & 7)));
+      }
     }
+  }
+  // Which 8×8-cell blocks (≈72 m) of the 9 m coastline mask hold any sea: a scan of the mask's bytes. (v86) The road
+  // passes below test a block or two first and skip their probes where there's no sea within reach — most of the road
+  // network — with the same result: land() can only say "sea" within a few cells of a sea cell.
+  seaBlocks() {
+    const W = new Map();
+    for (const [key, t] of this.coast) {
+      if (t === 1) continue;                                        // all land (and unknown tiles never read as sea)
+      if (t === 0) { W.set(key, 0); continue; }                     // all sea
+      const b = new Uint8Array(16384);
+      for (let by = 0; by < 128; by++) for (let bx = 0; bx < 128; bx++) {
+        const o = by * 1024 + bx; if (t[o] !== 255 || t[o + 128] !== 255 || t[o + 256] !== 255 || t[o + 384] !== 255 || t[o + 512] !== 255 || t[o + 640] !== 255 || t[o + 768] !== 255 || t[o + 896] !== 255) b[by * 128 + bx] = 1;
+      }
+      W.set(key, b);
+    }
+    return W;
+  }
+  // any sea cell in the box (world coordinates), to the 8-cell block
+  seaIn(W, x0, z0, x1, z1) {
+    const S = 4194304, b0 = Math.floor((x0 / P.K + P.MX0) * S) >> 3, b1 = Math.floor((x1 / P.K + P.MX0) * S) >> 3, c0 = Math.floor((z0 / P.K + P.MY0) * S) >> 3, c1 = Math.floor((z1 / P.K + P.MY0) * S) >> 3;
+    for (let c = c0; c <= c1; c++) for (let b = b0; b <= b1; b++) {
+      const t = W.get((b >> 7) * 65536 + (c >> 7)); if (t === undefined) continue;
+      if (t === 0 || t[(c & 127) * 128 + (b & 127)]) return true;
+    }
+    return false;
   }
   // Man-made fills the coastline data missed (a harbour car park drawn as open water, its roads and buildings on the
   // sea floor): mark the polygon [[x, z], …] as land in the 9 m mask. Kept and re-applied as coastline tiles load.
@@ -131,11 +173,13 @@ export class Heights {
       let t = Q.get(key); if (!t) Q.set(key, t = new Uint8Array(131072));
       const ix = i - tx * 1024, iy = j - ty * 1024; t[iy * 128 + (ix >> 3)] |= 1 << (7 - (ix & 7));
     };
+    const W = this.seaBlocks(), R = MAXW + 30;   // (v86: a stretch with no sea near can't be a quay — skip its probes)
     for (let e = 0; e < net.ec.length; e++) {
       const c = net.ec[e]; if (!((c >= 3 && c <= 6) || c === 10) || (net.ef[e] & 3)) continue;   // (not bridges or tunnels)
       const s = net.es[e], np = net.np[e], xy = net.xy;
       for (let i = 0; i < np - 1; i++) {
         const ax = xy[(s + i) * 2], az = xy[(s + i) * 2 + 1], bx = xy[(s + i + 1) * 2], bz = xy[(s + i + 1) * 2 + 1], L = Math.hypot(bx - ax, bz - az); if (L < 0.5) continue;
+        if (!this.seaIn(W, Math.min(ax, bx) - R, Math.min(az, bz) - R, Math.max(ax, bx) + R, Math.max(az, bz) + R)) continue;
         const nx = -(bz - az) / L, nz = (bx - ax) / L, steps = Math.ceil(L / 6);
         for (let k = 0; k <= steps; k++) {
           const x = ax + (bx - ax) * k / steps, z = az + (bz - az) * k / steps;
@@ -265,12 +309,22 @@ export class Heights {
   // are blended by 1/(1 + distance to that piece's centreline⁸/81), so a road's own lanes stay flat and between two beds —
   // a switchback, the two carriageways of Likelike — the ground runs down from one to the other as a bank in the gap,
   // instead of stepping where they meet (nearest-wins) or tilting both roadways into one ramp (1/distance²).
+  // how far from its cell a road bed piece can still move the ground (v86, benchH): the widest bed's half-width plus the
+  // 17 m its banks fade over, plus the longest piece (a piece belongs to the cell its first sample is in), plus a metre
+  benchReach() {
+    const B = this.bench; let hw = 0, seg = 0;
+    for (let k = 0; k < B.n; k++) { if (B.hw[k] > hw) hw = B.hw[k]; if (B.link[k] && k + 1 < B.n) { const L = Math.hypot(B.x[k + 1] - B.x[k], B.z[k + 1] - B.z[k]); if (L > seg) seg = L; } }
+    B.lim = hw * 0.25 + 17 + seg + 1; B.limN = B.n; return B.lim;
+  }
   benchH(x, z, h) {
     const B = this.bench, KC = 1.4, KF = 1.0, F0 = 9, F1 = 17;
     if (!B.z17.has(Math.floor((x / P.K + P.MX0) * 131072) * 131072 + Math.floor((z / P.K + P.MY0) * 131072))) return h;
-    const ci = Math.floor(x / 64), cj = Math.floor(z / 64);
+    const ci = Math.floor(x / 64), cj = Math.floor(z / 64), fx = x - ci * 64, fz = z - cj * 64;
+    const lim = B.limN === B.n ? B.lim : this.benchReach(), lim2 = lim * lim;
     let sw = 0, sc = 0, S = 0;
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const ex = di < 0 ? fx : di > 0 ? 64 - fx : 0, ez = dj < 0 ? fz : dj > 0 ? 64 - fz : 0;
+      if (ex * ex + ez * ez >= lim2) continue;   // (v86: no piece starting in that cell reaches here)
       const v = B.cells.get((ci + di + 20000) * 40000 + (cj + dj + 20000)); if (v === undefined) continue;
       const cnt = v % 4096, st = ((v - cnt) / 4096) % 4194304, l = B.lists[Math.floor(v / 17179869184)];
       for (let q = st; q < st + cnt; q++) {
@@ -294,9 +348,12 @@ export class Heights {
     // metres off, as at Ala Moana Boulevard's eastbound bridge over the Ala Wai) gets that water filled up to the bridge
     const abut = new Set();
     for (let e = 0; e < net.ec.length; e++) if (net.ea[e] >= 0 && (net.ef[e] & 1)) { abut.add(net.ea[e]); abut.add(net.eb[e]); }
+    const W = this.seaBlocks();   // (v86: a road with no sea near it has no gap to fill — skip its samples)
     for (let e = 0; e < net.ec.length; e++) {
       if (net.ea[e] < 0 || net.ec[e] > 6 || (net.ef[e] & 3)) continue;
       const hw = (net.ew ? net.ew[e] : RW[net.ec[e]]) / 2, s = net.es[e], np = net.np[e], xy = net.xy;
+      { let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; for (let i = 0; i < np; i++) { const x = xy[(s + i) * 2], z = xy[(s + i) * 2 + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+        const R = hw + 30; if (!this.seaIn(W, x0 - R, z0 - R, x1 + R, z1 + R)) continue; }
       for (const off of [0, -0.8, 0.8]) {
         let run = null, prev = abut.has(net.ea[e]) ? 1 : -1;
         for (let i = 0; i < np - 1; i++) {
@@ -485,8 +542,8 @@ export class Heights {
   // (in slices of a few ms, between which the game keeps drawing: all at once it was a 0.3 s hitch as each island arrived)
   // once the lakes and fishponds have their levels (inland.js), the posts left on the strips between them and the sea
   // (Mōliʻi's wall at Kualoa) stand out on their own: a second pass for lone posts only
-  async shoreSpikesAsync() { while (this.fillFix(6, true)) await new Promise((r) => setTimeout(r, 0)); }
-  async seaClampAsync() { while (this.fillFix(6)) await new Promise((r) => setTimeout(r, 0)); while (this.seaClamp(6)) await new Promise((r) => setTimeout(r, 0)); }
+  async shoreSpikesAsync() { while (this.fillFix(8, true)) await yieldTask(); }   // (v86: yieldTask, not setTimeout's 4 ms floor)
+  async seaClampAsync() { while (this.fillFix(8)) await yieldTask(); while (this.seaClamp(8)) await yieldTask(); }
   // The elevation tiles fill some nearshore water with a smooth made-up surface 30–80 m up (Lanikai, Sunset Beach, the
   // back of Kāneʻohe Bay…). Where the coastline runs a sample seaward of the elevation data's own shore, that surface came
   // ashore as a jagged wall along the beach. Before the sea is zeroed (seaClamp), each shore sample that continues such a
@@ -696,8 +753,21 @@ export class Heights {
     let h = this.raw(x, z, cubic);
     const s = this.landS(x, z), l = s < 0 ? -1 : s >= 0.5 ? 1 : 0;
     const d = this._sd;
+    if (l === 1 && this.bench && bench && !this._bOff) h = this.benchH(x, z, h);   // road beds cut into hillsides (benchRoads)
+    return this.shape(x, z, h, l, d);
+  }
+  // h(x, z, false, true) − h(x, z, false, false): what the road beds did to the ground here, with the elevation and the
+  // coastline read once (v86: the road-cut paint asks for both at 4,096 points a tile)
+  benchDelta(x, z) {
+    if (!this.bench || this._bOff) return 0;
+    const h0 = this.raw(x, z, false), s = this.landS(x, z), l = s < 0 ? -1 : s >= 0.5 ? 1 : 0, d = this._sd;
+    if (l !== 1) return 0;
+    const hb = this.benchH(x, z, h0);
+    return hb === h0 ? 0 : this.shape(x, z, hb, l, d) - this.shape(x, z, h0, l, d);
+  }
+  // the shore, quays, breakwaters and lake beds over the elevation data (l: 1 land, 0 sea, -1 unknown; d: to the shoreline)
+  shape(x, z, h, l, d) {
     if (l === 1) {        // land stands at least 0.45 m up, and runs down to the waterline over its last 6 m
-      if (this.bench && bench && !this._bOff) h = this.benchH(x, z, h);   // road beds cut into hillsides (benchRoads)
       let R = 6;
       if (h < 1.7 && this.quay) { const q = this.quayW(x, z); if (q > 0) { const top = 0.45 + 1.25 * q; if (h < top) h = top; R = 6 - 5.2 * q; } }   // a quay: up 1.7 m, with a wall to the water
       if (h < 0.45) h = 0.45;

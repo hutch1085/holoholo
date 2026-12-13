@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { tileBounds } from '../core.js';
 
 const N = 32, V = N + 1, NV = V * V + 4 * V;
+const FAR = 125000;   // (m) past this the haze hides the ground (v86: its tiles wait their turn)
 let INDEX = null, UV = null;
 function shared() {
   if (INDEX) return;
@@ -54,7 +55,7 @@ export class Terrain {
     this.w = world; this.heights = world.heights; this.imagery = world.imagery;
     this.group = new THREE.Group(); this.group.name = 'terrain';
     this.nodes = new Map(); this.roots = [];
-    this.frame = 0; this.queue = []; this.busy = 0; this.maxBusy = 5;
+    this.frame = 0; this.queue = []; this.busy = 0; this.busyNear = 0; this.maxBusy = 5;
     this.split = 2.1; this.maxZ = 17; this.texBig = 512;
     this.detail = makeDetailTexture();
     this.uniforms = { uDetail: { value: this.detail }, uNight: { value: 0 }, uCutA: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uCutB: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uClarity: { value: 0.6 }, uWet: { value: 0 }, uBakedLift: { value: 1 } };
@@ -336,7 +337,7 @@ export class Terrain {
       if (this.busy >= this.maxBusy && n.ready) continue;
       if (performance.now() - t0 > 8 && sync > 0) break;
       if (this.busy >= this.maxBusy) break;
-      this.build(n); sync++;
+      this.build(n, r.far || r.seen === false); sync++;   // (aside: not what the title waits for)
     }
     if ((this.frame & 15) === 0) this.evict();
   }
@@ -353,11 +354,14 @@ export class Terrain {
     if (n.z < maxZ && d < n.size * this.split * boost) {
       if (!n.children) n.children = [0, 1, 2, 3].map(i => this.node(n.z + 1, n.x * 2 + (i & 1), n.y * 2 + (i >> 1), n));
       let ok = true;
-      for (const c of n.children) { c.usedT = this.now; if (!c.ready) { ok = false; if (!c.building) this.req.push({ n: c, p: this.dist(c, cam) / c.size }); } }   // (all four still wanted while the parent waits: none ages out)
+      for (const c of n.children) { c.usedT = this.now; if (!c.ready) { ok = false; if (!c.building) { const seen = this.inCone(c); this.req.push({ n: c, p: this.dist(c, cam) / c.size + (seen ? 0 : 50), seen }); } } }   // (all four still wanted while the parent waits: none ages out)
       if (ok) { for (const c of n.children) this.visit(c, cam); return; }
     }
     if (n.ready) { n.mesh.visible = true; this.drawn++; }
-    else if (!n.building) this.req.push({ n, p: d / n.size - 10 });
+    // (a tile that isn't in yet comes before any finer one, so there's never a hole — but one past 125 km, out where the
+    // haze hides it (FogExp2 at 1.5e-5: 97 % fog), comes after the ground you can see. v86: a load at Punahou built the
+    // Big Island's and Kauaʻi's tiles first, and the title waited for them)
+    else if (!n.building) { const far = d > FAR, seen = this.inCone(n); this.req.push({ n, p: d / n.size + (far ? 100 : -10) + (seen ? 0 : 50), far, seen }); }
   }
   invalidate(b, minZ = 0) {
     for (const n of this.nodes.values()) {
@@ -365,13 +369,13 @@ export class Terrain {
       if (n.building) n.restale = true; else n.stale = true;
     }
   }
-  build(n) {
-    n.building = true; this.busy++;
+  build(n, aside = false) {
+    n.building = true; this.busy++; n.aside = aside; if (!aside) this.busyNear++;
     const gen = this.heights.gen, tgen = this.imagery.gen;
     const geo = this.buildGeometry(n);
     this.composeTexture(n).catch(e => { console.warn('terrain compose failed', e); return null; }).then(tex => {
-      if (!tex) { this.busy--; n.building = false; n.stale = true; geo.dispose(); return; }
-      this.busy--; n.building = false;
+      if (!tex) { this.unbusy(n); n.stale = true; geo.dispose(); return; }
+      this.unbusy(n);
       if (!this.nodes.has(n.k)) { geo.dispose(); tex.dispose(); return; }
       let mesh = n.mesh;
       if (!mesh) {
@@ -387,8 +391,9 @@ export class Terrain {
       }
       n.ready = true; n.gen = gen; n.tgen = tgen; this.built++;
       if (n.restale) { n.restale = false; n.stale = true; } else n.stale = false;
-    }).catch(e => { this.busy--; n.building = false; console.warn('node build failed', e); });
+    }).catch(e => { if (n.building) this.unbusy(n); console.warn('node build failed', e); });
   }
+  unbusy(n) { this.busy--; if (!n.aside) this.busyNear--; n.building = false; }
   buildGeometry(n) {
     const H = this.heights, b = n.b, step = n.size / N, cubic = n.z >= 14;
     const g = new Float32Array((V + 2) * (V + 2));
@@ -503,7 +508,8 @@ export class Terrain {
           return c ? [r / c, g / c, bl / c] : [110, 100, 80];
         };
         for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
-          const x = b[0] + (i + 0.5) * st, z = b[1] + (j + 0.5) * st, dh = H.h(x, z, false, true) - H.h(x, z, false, false), ad = Math.abs(dh);
+          const x = b[0] + (i + 0.5) * st, z = b[1] + (j + 0.5) * st; if (!H.benchAt(x, z)) continue;   // (v86: no bed reaches here — the two heights are the same)
+          const dh = H.benchDelta(x, z), ad = Math.abs(dh);
           if (ad < 0.3) continue;
           const hs = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1, o = (j * G + i) * 4;
           const k = Math.min(1, (ad - 0.3) / 1.7), m = mean(i, j), gv = m[1] - Math.max(m[0], m[2]), v = gv <= 2 ? 0 : gv >= 22 ? 1 : (gv - 2) / 20;
@@ -671,4 +677,17 @@ export class Terrain {
   }
   // all children of evicted parents get dropped lazily; ensure orphan cleanup
   pending() { return this.busy + (this.req ? this.req.filter(r => !r.n.ready).length : 0); }
+  // what the title waits for (v86): not ground lost in the haze, nor (while the title's cone is set) ground behind the view
+  pendingNear() { return this.busyNear + (this.req ? this.req.filter(r => !r.n.ready && !r.far && r.seen !== false).length : 0); }
+  // (v86, the title only) a tile in the first view: within 300 m of the camera, or inside the cone of directions it looks
+  // (and, on a first visit, turns) through — from the corners' bearings off straight ahead
+  inCone(n) {
+    const C = this.cone; if (!C || n.z <= 9) return true;   // (a top tile always counts: no direction is ever left with nothing drawn)
+    const b = n.b, x0 = b[0] - C.x, x1 = b[2] - C.x, z0 = b[1] - C.z, z1 = b[3] - C.z;
+    const ex = x0 > 0 ? x0 : x1 < 0 ? -x1 : 0, ez = z0 > 0 ? z0 : z1 < 0 ? -z1 : 0;
+    if (ex * ex + ez * ez < C.r2) return true;
+    let lo = Infinity, hi = -Infinity;
+    for (let k = 0; k < 4; k++) { const x = k & 1 ? x1 : x0, z = k & 2 ? z1 : z0, a = Math.atan2(C.fx * z - C.fz * x, x * C.fx + z * C.fz); if (a < lo) lo = a; if (a > hi) hi = a; }
+    return hi - lo > Math.PI ? (hi <= C.hi || lo >= C.lo) : (lo <= C.hi && hi >= C.lo);   // (spanning straight behind: the bearings wrap)
+  }
 }

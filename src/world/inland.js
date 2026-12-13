@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { ENV } from './env.js';
 import { RW } from './roads.js';
+import { yieldTask } from '../core.js';
 
 const G = 64, NEAR_LAKE = 7000, NEAR_RIVER = 3500, NEAR_STREAM = 1600, TILE = 26, C = 4;
 let M = null;
@@ -17,8 +18,10 @@ function rippleTexture() {
   let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 22; i++) { const a = rnd() * 6.283, f = 2 + Math.floor(rnd() * 13); W.push([Math.round(Math.cos(a) * f), Math.round(Math.sin(a) * f), rnd() * 6.283, 1 / Math.pow(f, 0.9)]); }
   const hgt = (u, v) => { let h = 0; for (const [a, b, p, k] of W) h += Math.sin((u * a + v * b) * 6.2832 / N + p) * k; return h; };
+  const M2 = N + 2, G = new Float64Array(M2 * M2), at = (u, v) => G[(v + 1) * M2 + u + 1];   // (v86: each height once, then read 4 times — 0.3 s of a phone-emulated load)
+  for (let v = -1; v <= N; v++) for (let u = -1; u <= N; u++) G[(v + 1) * M2 + u + 1] = hgt(u, v);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const dx = (hgt(i + 1, j) - hgt(i - 1, j)) * 4, dz = (hgt(i, j + 1) - hgt(i, j - 1)) * 4, L = Math.hypot(dx, dz, 1), o = (j * N + i) * 4;
+    const dx = (at(i + 1, j) - at(i - 1, j)) * 4, dz = (at(i, j + 1) - at(i, j - 1)) * 4, L = Math.hypot(dx, dz, 1), o = (j * N + i) * 4;
     d[o] = (-dx / L * 0.5 + 0.5) * 255; d[o + 1] = (-dz / L * 0.5 + 0.5) * 255; d[o + 2] = (1 / L * 0.5 + 0.5) * 255; d[o + 3] = 255;
   }
   const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t;
@@ -72,7 +75,7 @@ export class Inland {
   async prepare(net) {
     const polys = this.items.filter(it => it.poly), beds = new Map();
     let work = 0, t0 = performance.now();
-    const step = async (fn) => { for (const it of polys) { fn(it); if (performance.now() - t0 > 8) { work += performance.now() - t0; await new Promise(r => setTimeout(r, 0)); t0 = performance.now(); } } };
+    const step = async (fn) => { for (const it of polys) { fn(it); if (performance.now() - t0 > 8) { work += performance.now() - t0; await yieldTask(); t0 = performance.now(); } } };
     await step(it => this.levels(it));
     await step(it => this.fixDEM(it));
     await step(it => this.carve(it, net, beds));

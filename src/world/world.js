@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { EnvLight } from './env.js';
 import { Grass } from './grass.js';
 import { SunShadows } from './shadows.js';
-import { P, initProj, fetchPNG, fetchBuf, loadBundle, lonLatToWorld } from '../core.js';
+import { P, initProj, fetchPNG, fetchBuf, loadBundle, lonLatToWorld, yieldTask } from '../core.js';
 import { Heights } from './heights.js';
 import { Imagery } from './imagery.js';
 import { RoadNet, RW } from './roads.js';
@@ -263,7 +263,7 @@ export class World {
       // lakes, reservoirs, rivers and streams: levels and beds first (bridges and docks are built over the beds)
       if (inl) { const w = new Inland(inl, this.heights); await w.prepare(net); this.inland[k] = w; (this.inlandGroup ||= new THREE.Group()).add(w.group); }
       await this.heights.shoreSpikesAsync();
-      await this.heights.benchRoads(net, RW, () => new Promise(r => setTimeout(r, 0)));   // road beds cut into the hillsides (before bridges, buildings and trees are set on the ground)
+      await this.heights.benchRoads(net, RW, yieldTask);   // road beds cut into the hillsides (before bridges, buildings and trees are set on the ground)
       net.structs = new Structures(net, this.heights, P, (x, z) => this.inlandWet(x, z));   // (bridges clear the rivers and lakes they cross)
       net.piers = new Piers(net, this.heights); (this.pierGroup ||= new THREE.Group()).add(net.piers.group);   // harbour docks: decks on pilings, not stripes on the seabed
       if (this.bwData) { net.bw = new Breakwaters(this.bwData.filter(b => b.reg === k), this.heights); this.heights.addBreakwaters(net.bw); this.pierGroup.add(net.bw.group); }   // rubble breakwaters and moles

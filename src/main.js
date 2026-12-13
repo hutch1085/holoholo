@@ -4,7 +4,7 @@ import { World } from './world/world.js';
 import { Game } from './game.js';
 import { Audio, prefetchRadio } from './audio.js';
 import { Input, buildTouchUI, haptic } from './input.js';
-import { onProgress, lonLatToWorld } from './core.js';
+import { onProgress } from './core.js';
 import { cleanName } from './mp/names.js';
 import { STATIONS, RADIO_OFF } from './radio.js';
 import { Scene, WebGLRenderTarget, Vector3 } from 'three';
@@ -97,30 +97,60 @@ $('#modes .mg').addEventListener('keydown', (e) => {
   e.preventDefault(); setPick(n.dataset.mode); fillParty(); n.focus();
 });
 $('#coopIn').addEventListener('input', () => { $('#coopMsg').textContent = codeOf() ? 'Press Join — the host lets you in.' : 'Got an invite? Type its code. Leave it empty to start your own party.'; playLabel(); });
-let titleT = 0, titleSpot = null, titleAcc = 0, titleR = 2600;
-function titleCam(dt) {
-  titleT += dt;
-  const [cx, cz] = titleSpot; const a = titleT * 0.025 + 3.6, r = titleR;
-  const cam = world.camera; const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
-  const gy = Math.max(world.heights.h(x, z, false), 0);
-  cam.position.set(x, Math.max(gy + 260, 330), z); cam.lookAt(cx, 80, cz);
-  if (cam.fov !== 55) { cam.fov = 55; cam.updateProjectionMatrix(); }
+let titleAcc = 0, titlePose = null;
+// The title's camera (v86). The poster covers the 3D view for the whole title screen, so the camera no longer circles
+// 330 m up (over Diamond Head, or the Carnival on a first visit): it holds the first view Play will open on — the
+// opening sweep's start by the Ferris wheel on a first visit, the chase camera behind your ride otherwise. What loads
+// behind the poster is then what Play shows, and a camera that stays put stops asking for new ground once it's in.
+function titleCam() {
+  const cam = world.camera;
+  if (!titlePose) {
+    if (game.newcomer) { const o = game.introPose(); if (!o) return; titlePose = { p: o.s, l: o.l }; }   // (until the fair's plan is in: where init left the camera)
+    else { game.cam.update(1 / 60, game.player, game.input); titlePose = { p: cam.position.clone(), q: cam.quaternion.clone() }; game.cam.snap(); }   // (behind your ride: the chase camera run once)
+    // the ground in view (and what the opening sweep turns to) loads first, and is what Play waits for; the rest of the
+    // circle comes in after (terrain.js inCone)
+    const f = new Vector3(0, 0, -1).applyQuaternion(cam.quaternion); f.y = 0; f.normalize();
+    // (bearings off straight ahead: half the view's width and a margin either side; the opening sweep turns its view
+    // 1.4 rad to the positive side as it circles the wheel, so a first visit's cone reaches that much further that way)
+    const half = Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect), m = game.newcomer ? 0.35 : 0.5;
+    world.terrain.cone = { x: cam.position.x, z: cam.position.z, fx: f.x, fz: f.z, lo: -Math.min(Math.PI, half + m), hi: Math.min(Math.PI, half + m + (game.newcomer ? 1.4 : 0)), r2: 300 * 300 };
+  }
+  cam.position.copy(titlePose.p);
+  if (titlePose.l) cam.lookAt(titlePose.l); else cam.quaternion.copy(titlePose.q);
 }
+// Behind the poster the 3D view is drawn at a quarter of the page's size (v86): nobody sees it — the draws are there to
+// send the ground, buildings and trees to the graphics chip and to build its shaders — and a phone spent much of each
+// loading frame filling pixels for it. Play brings the real resolution back (startGame).
+const TITLE_DPR = 0.25;
 function loop(now) {
   const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;
   try {
     if (game) {
       if (game.titleOn) {
-        // once loaded, the poster covers the flyover: tick it four times a second instead of every frame (phones stay cool on the title)
+        // the poster covers the view: once loaded, tick it four times a second instead of every frame (phones stay cool on the title)
         titleAcc += dt;
-        if (!ready || titleAcc >= 0.25) { const d = Math.min(0.25, titleAcc); titleAcc = 0; titleCam(d); world.update(d, world.camera.position, 0.12); game.fx.update(d); game.missions.mk.update(d); world.render(); }
+        if (!ready || titleAcc >= 0.25) { const d = Math.min(0.25, titleAcc); titleAcc = 0; titleCam(); world.update(d, world.camera.position, 0.12); game.fx.update(d); game.missions.mk.update(d); if (ready) world.render(); else titleDraw(); }
       }
       else game.frame(dt);
     }
   } catch (e) { console.error(e); window.__err = String(e && e.stack || e); }
   requestAnimationFrame(loop);
 }
+// Loading's draws (v86). Where the browser builds shaders alongside the page (KHR_parallel_shader_compile: Chrome),
+// every 40th frame the scene's new ones are handed over (compileAsync) and the title doesn't draw until they're built:
+// a draw then never stops to build one, and the islands keep loading meanwhile. Elsewhere a draw builds them, as before.
+let compiling = null, compN = 0, compT = 0, compMs = 0;
+function titleDraw() {
+  if (compiling && performance.now() - compT < 4000) return;   // (never more than 4 s without a draw)
+  if (compN-- <= 0 && world.renderer.extensions.has('KHR_parallel_shader_compile')) {
+    compN = 40; const t = compT = performance.now();
+    const p = compiling = world.renderer.compileAsync(world.scene, world.camera).catch(() => {}).finally(() => { if (compiling === p) compiling = null; compMs += performance.now() - t; });
+    return;
+  }
+  compiling = null; world.render();
+}
 async function boot() {
+  const LT = window.__load = {}, mark = (k) => { LT[k] = Math.round(performance.now()); };   // (v86: where loading's time goes, for tests and the stats note)
   opened();   // (visitor counts: the website only)
   try {
     // the graphics tier before anything loads, decided the way the game decides it (game.js): phones then load the
@@ -130,6 +160,7 @@ async function boot() {
     // load (v83: it waited for the end of loading; a wait with something to do feels shorter)
     try { const sv = JSON.parse(localStorage.getItem('holoholo_save_v1') || 'null'); if (!(sv && sv.settings && sv.settings.name)) { $('#who').classList.add('on'); $('#title').classList.add('ask'); if (!touchActive) $('#whoIn').focus(); } } catch (e) { }
     await Promise.all([world.init(stage), loadCarved()]);
+    mark('world');
     resize();
     game = new Game(world, audio, input);
     window.__game = game;
@@ -140,9 +171,11 @@ async function boot() {
     const L = game.save.last;
     const startReg = (L && world.regionAt(L.x, L.z)) || 'oahu';
     await world.loadRegion(startReg, stage);
+    mark('region');
     loadBuilt();   // (visitor counts: the start's map is in)
     stage('Planting palm trees…');
     game.init();
+    mark('game');
     if (canTouch) {
       game.touch = buildTouchUI(input, $('#app'), {}); game.touch.setMode(game.player.kind); game.touch.show(false);
       input.vibrate = game.save.settings.vibrate !== false; game.touch.el.classList.toggle('lg', !!game.save.settings.bigControls);
@@ -161,23 +194,27 @@ async function boot() {
       addEventListener('keydown', e => { if (!e.target || !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) setTouchActive(false); }, true);
       addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !coarse && e.movementX ** 2 + e.movementY ** 2 > 4) setTouchActive(false); }, true);
     }
-    titleSpot = lonLatToWorld(-157.8055, 21.2615);
     // a first session opens at the Carnival: warm the ground, the buildings and the fair there while the poster is up, so nothing pops in during the opening sweep
-    if (game.newcomer) { titleSpot = [game.player.pos.x, game.player.pos.z]; titleR = 700; world.punahou.pin = true; }
+    if (game.newcomer) world.punahou.pin = true;
+    world.renderer.setPixelRatio(TITLE_DPR);
     game.titleOn = true;
     requestAnimationFrame(loop);
     // warm up terrain
     const t0 = performance.now();
     let calm = 0;
-    await new Promise(res => { const chk = () => { calm = world.terrain.pending() < 3 && world.terrain.frame > 30 ? calm + 1 : 0; if (calm > 6 || performance.now() - t0 > 25000) res(); else setTimeout(chk, 150); }; chk(); });
+    // (v86: ground out in the haze, past 125 km — Hawaiʻi Island's from Honolulu — no longer holds Play up; it comes in
+    // after the ground you can see. And 0.6 s of calm, not 1.05 s)
+    await new Promise(res => { const chk = () => { calm = world.terrain.pendingNear() < 3 && world.terrain.frame > 30 ? calm + 1 : 0; if (calm > 3 || performance.now() - t0 > 25000) res(); else setTimeout(chk, 150); }; chk(); });
+    mark('terrain'); LT.frames = world.terrain.frame; LT.nodes = world.terrain.built; LT.comp = Math.round(compMs);
     await warmShaders();
+    mark('shaders');
     ready = true; $('#bar i').style.width = '100%';
     { const n = $('#loadnote'); if (n) n.hidden = true; }   // (v82: the title's "may take up to a minute" is for the wait only)
     const nm = game.save.settings.name;
     stage(nm ? `E komo mai, ${nm}! Ready to holoholo.` : game.save.last ? 'Welcome back! Ready to holoholo.' : 'Ready. E komo mai!');
     $('#bar').classList.add('done');
     const play = $('#play'); play.disabled = false; fillParty(); showModes();   // (Play's words follow the mode: playLabel)
-    loaded();   // (visitor counts, the website only: and since v83 how long this load took)
+    loaded({ pm: (LT.region - LT.world) / 1000, pt: (LT.terrain - LT.game) / 1000, ph: (LT.shaders - LT.terrain) / 1000 });   // (visitor counts, the website only: since v83 how long this load took, since v86 where it went)
     // the radio's first song, fetched now that the islands are in (v83: it came down alongside them, 1.5 MB more before
     // Play; the moments spent on the title screen are enough to have it ready for the first tap)
     if (game.radio < RADIO_OFF && game.save.settings.musicStyle !== 'band') prefetchRadio(STATIONS[game.radio].prog);
@@ -241,6 +278,7 @@ function startGame() {
   // Firefox would ask with a pop-up of its own, so not there — it doesn't clear saves by itself anyway)
   try { const S = navigator.storage; if (S && S.persist && S.persisted && !/Firefox\//.test(navigator.userAgent)) S.persisted().then((p) => { if (!p) S.persist().catch(() => {}); }).catch(() => {}); } catch (e) { }
   game.titleOn = false; game.cam.snap(); world.punahou.pin = false;
+  world.renderer.setPixelRatio(world.dpr); resize(); world.terrain.cone = null;   // (the title drew small behind the poster, and loaded the view first)
   if (typeof game.save.hour === 'number') world.sky.hour = game.save.hour;   // the clock carries on from your last session
   else if (game.newcomer) world.sky.hour = world.sky.sunset - 1.25;   // a first session: late afternoon at the Carnival; chapter 1 runs a slow clock (game.js) so the Pali and Tutu's come in golden light
   game.weather.rollDay();
