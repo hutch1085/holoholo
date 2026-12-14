@@ -695,9 +695,14 @@ export class Wildlife {
     return c > 0.72 ? 'ahead' : c < -0.6 ? 'behind you' : s > 0 ? 'on your left' : 'on your right';
   }
   saw(kind, x, z) {
-    if (this.g.menu > 0) return;   // (behind a pause the call-out waits: it comes when play does)
+    const g = this.g;
+    if (g.menu > 0) return;   // (behind a pause the call-out waits: it comes when play does)
+    // only from the boat, at the boat's own speed (v87): from the helicopter they're specks a few hundred metres down,
+    // from the bike they're out past the reef, and in time-lapse (×3–×8) they're gone before you could find them. One
+    // you couldn't see isn't used up — the call-out, and the first sighting's cash, wait for one you can
+    if (g.player.kind !== 'boat' || (g.timelapse || 1) > 1) return;
     this.seen = this.seen || new Set(); if (this.seen.has(kind)) return; this.seen.add(kind);
-    const g = this.g, side = x === undefined ? '' : ' ' + this.sideOf(x, z);
+    const side = x === undefined ? '' : ' ' + this.sideOf(x, z);
     const T = { whale: `Kohola! A humpback whale${side}${g.world.sky.whaleSeason ? ' — it\u2019s whale season' : ''}`, breach: `Kohola! A humpback just breached${side}`, dolphin: `Naiʻa! Spinner dolphins${side}`,
       bow: 'Naiʻa riding your bow wave! Keep her steady and they\u2019ll stay', honu: `Honu! A green sea turtle${side}, up for a breath` };
     g.ui.toast(T[kind] || kind);

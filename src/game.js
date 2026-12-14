@@ -482,7 +482,19 @@ export class Game {
       if (this.tlT > 2.5) {
         // a boat cruising a clear lane along a coast: ×3, and not on the run-in to the stop or in a race
         if (v.coastal) tl = 3;
-        else tl = far > (v.kind === 'heli' ? 40000 : 25000) ? 8 : 5;
+        else {
+          // ×5, ×8 past 40 km (a boat: 25 km), and for the longest trips (v87) ×12 past 70 km and ×20 past 110 km — a boat
+          // ×12 past 45 km and ×16 past 70 km. Kahului to Kilauea is 205 km: 2½ minutes at ×8 for the open middle alone
+          const fl = v.kind === 'heli' ? [110000, 20, 70000, 12, 40000, 8] : [70000, 16, 45000, 12, 25000, 8];
+          tl = far > fl[0] ? fl[1] : far > fl[2] ? fl[3] : far > fl[4] ? fl[5] : 5;
+          if (tl > 8) {
+            // the island at the end of a long trip loads now, not 32 km out (at ×20 that's 15 seconds away), and nothing
+            // goes past ×8 while an island's map is still coming in: you'd be over it before it was ready
+            const W = this.world, rk = E && W.regionAt(E.x, E.z);
+            if (rk && !W.regions[rk] && !W.loading.has(rk)) W.loadRegion(rk);
+            if (W.loading.size) tl = 8;
+          }
+        }
         // never on the run-in to where you're going (the finale's last 2 miles went by at ×5 and you shot 4 miles past
         // the beach), and never in a race
         const sp = v.kind === 'heli' ? v.hspeed() : Math.abs(v.speed);
@@ -519,7 +531,8 @@ export class Game {
     let flow = this.titleOn ? 0.15 : this.save.settings.timeFlow * (this.save.missions && this.save.missions.st_p ? 1 : 0.15);
     if (this.missions.active && this.missions.active.story) flow *= 0.25;
     if (this.partyHold > 0) { this.partyHold -= dt; flow = 0; }   // (the finale's sunset on the beach stays a few minutes)
-    w.update((simDt || dt * 0.25) * tl, focus, flow / tl);
+    const wl = Math.min(tl, 8);   // (v87: the world's own timers — the water, the sky's light, the build queues — and the sea life keep to ×8 at most; past that only the trip itself runs faster)
+    w.update((simDt || dt * 0.25) * wl, focus, flow / wl);
     // behind a pause (the Menu, the map, a job's card, a talk) the sea life, the birds and the rain carry on at the sea's
     // own quarter speed (v85: they stopped dead while the water kept moving, so a whale caught mid-breach hung in the air
     // over a moving sea, and the rain stood still)
@@ -528,7 +541,7 @@ export class Game {
       this.traffic.update(simDt, focus, v.kind === 'bike' ? v : null);   // drivers stop for a downed rider too
       this.people.update(simDt, focus);
     }
-    this.wildlife.update(amb * tl, focus);
+    this.wildlife.update(amb * wl, focus);
     if (go) this.ambient2.update(simDt * Math.min(tl, 2), focus);
     this.birds.update(amb * Math.min(tl, 2), focus);
     if (go) {
