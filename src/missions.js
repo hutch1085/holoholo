@@ -574,12 +574,15 @@ export class Missions {
     let spawn = null;
     if (L.from) spawn = L.from;
     else if (resume) spawn = m.legs[i - 1].to;   // back at the stop you'd reached
-    else if (i === 0 && (v.kind !== L.veh || Math.hypot(v.pos.x - m.at[0], v.pos.z - m.at[1]) > 400)) spawn = (this.storySpot && this.storySpot.missions[0] === m ? this.storySpot.pos : m.at);
+    // (a chapter's first leg also re-places you when you turn up on another ride than the story's: in the Sky Cam at
+    // Kapalua, Lehua still crosses the ʻAlenuihaha in Bo's bird, behind its fade — v90)
+    else if (i === 0 && (v.kind !== L.veh || (m.story && v.rideId !== this.rideFor(L.veh)) || Math.hypot(v.pos.x - m.at[0], v.pos.z - m.at[1]) > 400)) spawn = (this.storySpot && this.storySpot.missions[0] === m ? this.storySpot.pos : m.at);
     else if (v.kind !== L.veh) spawn = [v.pos.x, v.pos.z];
     const go = () => {
       if (this.st !== st) return;
       if (spawn) this.placeFor(L.veh, spawn[0], spawn[1], L.to);
       if (hold !== undefined) g.world.sky.hour = hold;
+      if (L.wild && g.wildlife && g.wildlife.forceArea) g.wildlife.forceArea(L.wild[0], L.wild[1], L.wild[2], L.wild[3]);   // Bo's Hangar: the whales, for the Sky Cam (cleared when the chapter ends)
       this.legTarget(L);
       st.d0 = Math.max(300, Math.hypot(st.dest.x - g.player.pos.x, st.dest.z - g.player.pos.z));
       st.phase = 'go';
@@ -778,6 +781,9 @@ export class Missions {
     const m = this.active; if (!m) return null;
     const G = garageSave(this.g.save), L = m.legs && this.st && m.legs[this.st.leg];
     let want = L && L.veh === kind && L.ride && RIDES[kind].some((r) => r.id === L.ride) ? L.ride : null;
+    // a story leg that names no ride is on Bo's (v90: the story says whose ride you're on — Bo's bird, Kawika's bike,
+    // Noe's Sky Cam — whatever you've picked in the Garage, and whether or not job picks are on)
+    if (!want && m.story) want = RIDES[kind][0].id;
     if (!want) { if (!G.auto) return null; want = bestRide(m, kind); if (!want || !G.own[kind].includes(want)) return null; }
     if (want !== G.ride[kind]) this.picked = true;
     return want;
@@ -785,9 +791,15 @@ export class Missions {
   // after a job: your own rides back (the one you're sitting on waits until you next swap vehicles)
   ridesBack() {
     const g = this.g; if (!this.picked) return; this.picked = false;
-    const G = garageSave(g.save);
-    for (const k of ['bike', 'heli', 'boat']) if (g.vehicles[k].rideId !== G.ride[k]) { if (g.player && g.player.kind === k) g.rideBack = { ...(g.rideBack || {}), [k]: G.ride[k] }; else g.repaint(k, G.ride[k]); }
-    // (the one you're on comes back as soon as you're stopped — see game.frame)
+    const G = garageSave(g.save), story = !!(this.active && this.active.story);
+    for (const k of ['bike', 'heli', 'boat']) if (g.vehicles[k].rideId !== G.ride[k]) {
+      if (!(g.player && g.player.kind === k)) g.repaint(k, G.ride[k]);
+      // the one you're on comes back as soon as you're stopped (game.frame) — or, after a story chapter, the next time
+      // you change vehicles: you land at Tutu's in the Rescue helicopter Noe built and keep flying it, rather than it
+      // turning into Bo's bird in front of you (v90)
+      else if (story) g.rideLater = { ...(g.rideLater || {}), [k]: G.ride[k] };
+      else g.rideBack = { ...(g.rideBack || {}), [k]: G.ride[k] };
+    }
   }
   cleanup() {
     const g = this.g;

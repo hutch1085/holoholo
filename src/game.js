@@ -180,8 +180,9 @@ export class Game {
   // ---------- vehicles ----------
   setVehicle(kind, x, z, yaw = 0, air = false, y = 0) {
     // which ride: a job's pick (missions.rideFor), or your own back after a job
-    const want = (this.missions && this.missions.rideFor && this.missions.rideFor(kind)) || (this.rideBack && this.rideBack[kind]);
+    const want = (this.missions && this.missions.rideFor && this.missions.rideFor(kind)) || (this.rideBack && this.rideBack[kind]) || (this.rideLater && this.rideLater[kind]);
     if (this.rideBack) delete this.rideBack[kind];
+    if (this.rideLater) delete this.rideLater[kind];
     if (want && this.vehicles[kind] && this.vehicles[kind].rideId !== want && this.vehicles[kind] !== this.player) this.vehicles[kind] = this.makeRide(kind, want);
     else if (want && this.vehicles[kind] === this.player && this.player.rideId !== want) { const nv = this.makeRide(kind, want); if (this.player.obj.parent) this.world.scene.remove(this.player.obj); this.vehicles[kind] = nv; this.player = null; }
     const old = this.player;
@@ -211,16 +212,10 @@ export class Game {
     if ((this.vehicles[kind] && this.vehicles[kind].rideId) !== id) this.repaint(kind, id);
     return true;
   }
-  // the story hands you a ride (Kawika's trail bike, Noe's Sky Cam…): into the Garage, and say so. The one you finish the
-  // chapter sitting on stays your ride (v89: Noe's rescue kit flown home to Tutu's, Aunty Keala's "keep my boat for
-  // now"), so landing doesn't swap it back for Bo's
+  // the story hands you a ride (Kawika's trail bike, Noe's Sky Cam…): into the Garage, and say so
   storyGift(missionId) {
-    const got = giftFor(this.save, missionId), G = garageSave(this.save);
-    for (const [k, r] of got) {
-      const on = !!this.player && this.player.kind === k && this.player.rideId === r.id;
-      if (on) G.ride[k] = r.id;
-      setTimeout(() => this.ui.toast(`New in your Garage: ${r.name}` + (on ? ' — it’s your ride now' : '')), 1800);
-    }
+    const got = giftFor(this.save, missionId);
+    for (const [k, r] of got) setTimeout(() => this.ui.toast(`New in your Garage: ${r.name}`), 1800);
     if (got.length) this.persist();
     return got;
   }
