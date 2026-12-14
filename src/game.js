@@ -192,7 +192,7 @@ export class Game {
     else v.place(x, z, yaw, kind === 'bike' && y ? y : null);
     this.world.scene.add(v.obj); this.player = v; v.boost = Math.max(v.boost, 0.6);
     if (kind === 'bike') { v.obj.add(this.headlight); v.obj.add(this.headTarget); this.headlight.target = this.headTarget; }
-    this.audio.setVehicle(kind); this.cam.snap(); this.touch && this.touch.setMode(kind);
+    this.audio.setVehicle(kind, v.rideId); this.cam.snap(); this.touch && this.touch.setMode(kind);
     document.body.dataset.veh = kind;
   }
   // one of the Garage's rides (garage.js), in your paint

@@ -2,6 +2,28 @@
 import { mulberry, clamp } from './core.js';
 
 const mtof = (m) => 440 * Math.pow(2, ((Number.isFinite(m) ? m : 67) - 69) / 12);
+// Each Garage ride's own engine voice, over the same CC0 recordings (v91: "make sure each different type of
+// transportation has a different sound"). Bo's three keep the plain recordings. pitch: the engine's note (and, on a
+// helicopter, its blade beat); bright: the filter's opening; drive: grit; eq: tone; trem: an engine beat (a twin's
+// lope, a diesel's chug); layers: what the recording hasn't got — a sub rumble, a turbine or tail-rotor whine, a
+// racing outboard's scream. Layer and beat functions get s: { f: the firing note now (Hz), r: revs 0-1, thr, work }.
+// level: matched by ear-ish to Bo's (equal loudness, a dB more for the deep ones, a dB less for the bright ones).
+const VOICE = {
+  trail: { pitch: 1.45, bright: 1.2, drive: 1.8, level: 0.42, eq: [['highpass', 140], ['peaking', 1900, 5, 1.2]],          // a single-cylinder dirt bike: high, buzzy, raspy
+    layers: [{ type: 'square', bp: [1400, 2], at: (s) => [s.f, 0.05 * (0.4 + 0.6 * s.thr)] }] },
+  tourer: { pitch: 0.72, bright: 0.65, level: 0.94, eq: [['lowshelf', 160, 5], ['highshelf', 3000, -4]],                       // a big touring twin: low, smooth, loping
+    trem: { depth: 0.22, rate: (s) => s.f * 0.5 }, layers: [{ type: 'sine', at: (s) => [s.f * 0.5, 0.12] }] },
+  skycam: { pitch: 1.3, bright: 1.2, level: 0.83, eq: [['highpass', 180], ['peaking', 3200, 3, 1]],                                      // light and quick: a faster, thinner beat and a tail-rotor whine
+    layers: [{ type: 'sine', at: (s) => [2300 + 500 * s.work, 0.022] }] },
+  rescue: { pitch: 0.8, bright: 0.8, level: 0.95, eq: [['lowshelf', 120, 6]],                                               // big twin-turbine: a slower, heavier thump under two turbines' whine
+    layers: [{ type: 'sine', at: (s) => [4200 + 600 * s.work, 0.026] }, { type: 'sine', at: (s) => [4206 + 600 * s.work, 0.018] }] },
+  work: { pitch: 0.66, bright: 0.6, level: 0.9, eq: [['lowshelf', 140, 7], ['peaking', 600, 3, 0.8]],                       // an inboard diesel: low, boxy, chugging
+    trem: { depth: 0.3, rate: (s) => 7 + 9 * s.r }, layers: [{ type: 'sine', at: (s) => [30 + 50 * s.r, 0.1] }] },
+  racer: { pitch: 1.42, bright: 1.4, drive: 1.6, level: 0.54, eq: [['highpass', 120], ['peaking', 2600, 5, 1.4]],            // a racing outboard: high, bright, screaming
+    layers: [{ type: 'sawtooth', bp: [1800, 1.6], at: (s) => [80 + 260 * s.r, 0.05 * (0.3 + 0.7 * s.thr)] }] },
+};
+const driveCurves = {};
+const driveCurve = (k) => driveCurves[k] || (driveCurves[k] = (() => { const c = new Float32Array(1024), n = Math.tanh(k); for (let i = 0; i < 1024; i++) c[i] = Math.tanh(k * (i / 511.5 - 1)) / n; return c; })());
 export class Audio {
   constructor() { this.ctx = null; this.on = false; this.vol = { music: 0.55, sfx: 0.8 }; this.listener = { x: 0, z: 0 }; this.kind = null; this.music = null; }
   init() {
@@ -43,7 +65,7 @@ export class Audio {
   has(k) { return !!(this.bank && this.bank[k]); }
   onEngines() {                 // rebuild the engine on its recordings (or, if they failed, let the synth take over)
     this.bankDone = true; if (this.waitT) { clearTimeout(this.waitT); this.waitT = 0; }
-    if (this.kind && !(this.eng && this.eng.rec)) { const k = this.kind; this.kind = null; this.setVehicle(k); }
+    if (this.kind && !(this.eng && this.eng.rec)) { const k = this.kind, r = this.ride; this.kind = null; this.setVehicle(k, r); }
   }
   onBank() {                    // swap the hiss stand-ins for the recordings
     this.onEngines();
@@ -87,25 +109,40 @@ export class Audio {
   setVol(music, sfx) { this.vol.music = music; this.vol.sfx = sfx; if (!this.ctx) return; this.mus.gain.setTargetAtTime(music, this.ctx.currentTime, 0.1); this.sfx.gain.setTargetAtTime(sfx, this.ctx.currentTime, 0.1); }
   suspend(v) { if (!this.ctx) return; if (v) this.ctx.suspend(); else this.ctx.resume(); }
   // ---------- engines ----------
-  setVehicle(kind) {
-    if (!this.on || this.kind === kind) return;
+  setVehicle(kind, ride = null) {
+    if (!this.on || (this.kind === kind && this.ride === (ride || null))) return;
     const ctx = this.ctx, t = ctx.currentTime;
     if (this.eng) { const e = this.eng; e.out.gain.setTargetAtTime(0, t, 0.08); setTimeout(() => e.nodes.forEach(n => { try { n.stop(); } catch (er) { } }), 500); }
-    this.kind = kind;
+    this.kind = kind; this.ride = ride || null;
     const out = ctx.createGain(); out.gain.value = 0; out.connect(this.sfx);
-    const nodes = []; const e = { out, nodes, kind };
+    const V = VOICE[this.ride] || null;
+    const nodes = []; const e = { out, nodes, kind, V };
     const recs = kind === 'bike' ? ['bike_idle', 'bike_rev'] : kind === 'heli' ? ['heli'] : ['boat_idle', 'boat_run'];
     // while the recordings are still decoding (the first second or two after Play), stay quiet rather than start the synth and swap
     if (this.bankP && !this.bankDone && !recs.every((k) => this.has(k))) {
       e.wait = true; this.eng = e;
-      if (!this.waitT) this.waitT = setTimeout(() => { this.waitT = 0; if (!this.bankDone && this.kind) { const k = this.kind; this.kind = null; this.bankDone = true; this.setVehicle(k); } }, 4000);
+      if (!this.waitT) this.waitT = setTimeout(() => { this.waitT = 0; if (!this.bankDone && this.kind) { const k = this.kind, r = this.ride; this.kind = null; this.bankDone = true; this.setVehicle(k, r); } }, 4000);
       return;
     }
     if (recs.every((k) => this.has(k))) {           // recorded engines: loops pitched with the revs, crossfaded across the range
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.6; lp.frequency.value = 4000; lp.connect(out);
-      const L = recs.map((k) => { const l = this.sampleLoop(k, lp); nodes.push(l.s); return l; });
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.6; lp.frequency.value = 4000;
+      // the ride's voice between the loops and the filter: grit, then tone; its engine beat after the filter
+      const pre = [];
+      if (V && V.drive) { const sh = ctx.createWaveShaper(); sh.curve = driveCurve(V.drive); sh.oversample = '2x'; pre.push(sh); }
+      for (const [type, f, gain, q] of (V && V.eq) || []) { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (gain !== undefined) b.gain.value = gain; if (q) b.Q.value = q; pre.push(b); }
+      pre.forEach((n, i) => n.connect(pre[i + 1] || lp));
+      if (V && V.trem) {
+        const tg = ctx.createGain(); tg.gain.value = 1 - V.trem.depth; const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 10;
+        const lg = ctx.createGain(); lg.gain.value = V.trem.depth; lfo.connect(lg); lg.connect(tg.gain); lp.connect(tg); tg.connect(out); lfo.start(); nodes.push(lfo); e.tlfo = lfo;
+      } else lp.connect(out);
+      const L = recs.map((k) => { const l = this.sampleLoop(k, pre[0] || lp); nodes.push(l.s); return l; });
+      e.lay = ((V && V.layers) || []).map((Y) => {
+        const o = ctx.createOscillator(); o.type = Y.type || 'sine'; const g = ctx.createGain(); g.gain.value = 0; let n = o;
+        if (Y.bp) { const b = ctx.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = Y.bp[0]; b.Q.value = Y.bp[1]; o.connect(b); n = b; }
+        n.connect(g); g.connect(out); o.start(); nodes.push(o); return { o, g, Y };
+      });
       Object.assign(e, { rec: true, lp, L, f0: recs.map((k) => this.bank[k].m.f0 || 1) });
-      out.gain.setTargetAtTime(0.4, t + 0.05, 0.2); this.eng = e; return;
+      out.gain.setTargetAtTime(0.4 * ((V && V.level) || 1), t + 0.05, 0.2); this.eng = e; return;
     }
     if (kind === 'bike') {
       const o1 = ctx.createOscillator(); o1.type = 'sawtooth'; const o2 = ctx.createOscillator(); o2.type = 'square';
@@ -135,46 +172,55 @@ export class Audio {
   }
   engine(v, I, dt, nearCoast, inMenu) {
     if (!this.on || !this.eng || this.eng.wait) return;
-    const e = this.eng, t = this.ctx.currentTime, k = 0.06;
+    // another ride of the same kind (the Garage, a job's pick, a borrowed story ride): its own voice
+    if ((v.rideId || null) !== this.ride && v.kind === this.kind) { this.setVehicle(v.kind, v.rideId); if (!this.eng || this.eng.wait) return; }
+    const e = this.eng, t = this.ctx.currentTime, k = 0.06, V = e.V, P = V ? V.pitch : 1, B = V ? V.bright : 1, lv = V ? V.level || 1 : 1;
+    const s = { f: 0, r: 0, thr: I.throttle || 0, work: 0 };   // for the ride's engine beat and layers
     // with the radio on, the engine sits under the music (it used to drown the songs out)
     const rk = this.music && this.music.playing && !this.music.band ? 0.55 : 1;
     const sp = v.kmh();
     const sm = (x, a, b) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
     if (e.rec && e.kind === 'bike') {
-      const r = v.crashT > 0 ? 0.15 : v.rpm, thr = I.throttle, f = 38 + Math.max(0, r - 0.22) * 130, w = sm(f, 44, 60);          // f: the firing note we want (Hz)
-      e.L[0].s.playbackRate.setTargetAtTime(clamp(f / e.f0[0], 0.8, 2.4), t, k); e.L[1].s.playbackRate.setTargetAtTime(clamp(f / e.f0[1], 0.6, 2.8), t, k);
+      const r = v.crashT > 0 ? 0.15 : v.rpm, thr = I.throttle, f0 = 38 + Math.max(0, r - 0.22) * 130, f = f0 * P, w = sm(f0, 44, 60);          // f: the firing note we want (Hz)
+      e.L[0].s.playbackRate.setTargetAtTime(clamp(f / e.f0[0], 0.5 * P, 2.4 * P), t, k); e.L[1].s.playbackRate.setTargetAtTime(clamp(f / e.f0[1], 0.4 * P, 2.8 * P), t, k);
       e.L[0].g.gain.setTargetAtTime(Math.cos(w * Math.PI / 2), t, k); e.L[1].g.gain.setTargetAtTime(Math.sin(w * Math.PI / 2) * (0.7 + 0.3 * thr), t, k);
-      e.lp.frequency.setTargetAtTime(800 + 7200 * (0.25 + 0.75 * thr) * (0.35 + 0.65 * r) + (v.boosting ? 2500 : 0), t, k);
-      e.out.gain.setTargetAtTime(inMenu ? 0 : (0.5 + 0.24 * thr) * rk, t, 0.1);
+      e.lp.frequency.setTargetAtTime(Math.min(16000, (800 + 7200 * (0.25 + 0.75 * thr) * (0.35 + 0.65 * r) + (v.boosting ? 2500 : 0)) * B), t, k);
+      e.out.gain.setTargetAtTime(inMenu ? 0 : (0.5 + 0.24 * thr) * rk * lv, t, 0.1);
+      s.f = f; s.r = r;
     } else if (e.rec && e.kind === 'heli') {
       const rot = v.rotor || 1, work = Math.min(1, Math.abs(I.lift) * 0.6 + Math.abs(I.pitch) * 0.3 + (v.cruise || 0) * 0.6);
-      e.L[0].s.playbackRate.setTargetAtTime(0.9 + 0.06 * rot + 0.08 * work + (v.boosting ? 0.05 : 0), t, k); e.L[0].g.gain.setTargetAtTime(1, t, k);
-      e.lp.frequency.setTargetAtTime(2200 + 5000 * work, t, 0.15);
-      e.out.gain.setTargetAtTime(inMenu ? 0 : (0.36 + 0.12 * work + (v.boosting ? 0.06 : 0)) * rk, t, 0.1);
+      e.L[0].s.playbackRate.setTargetAtTime((0.9 + 0.06 * rot + 0.08 * work + (v.boosting ? 0.05 : 0)) * P, t, k); e.L[0].g.gain.setTargetAtTime(1, t, k);
+      e.lp.frequency.setTargetAtTime(Math.min(16000, (2200 + 5000 * work) * B), t, 0.15);
+      e.out.gain.setTargetAtTime(inMenu ? 0 : (0.36 + 0.12 * work + (v.boosting ? 0.06 : 0)) * rk * lv, t, 0.1);
+      s.work = work; s.r = work;
     } else if (e.rec) {
       const r = v.rpm || 0.2, thr = I.throttle, w = sm(sp, 6, 45);
-      e.L[0].s.playbackRate.setTargetAtTime(0.85 + 0.5 * r, t, k); e.L[1].s.playbackRate.setTargetAtTime(0.8 + 0.3 * Math.min(1, sp / 90) + 0.1 * thr + (v.boosting ? 0.08 : 0), t, k);
+      e.L[0].s.playbackRate.setTargetAtTime((0.85 + 0.5 * r) * P, t, k); e.L[1].s.playbackRate.setTargetAtTime((0.8 + 0.3 * Math.min(1, sp / 90) + 0.1 * thr + (v.boosting ? 0.08 : 0)) * P, t, k);
       e.L[0].g.gain.setTargetAtTime(Math.cos(w * Math.PI / 2), t, k); e.L[1].g.gain.setTargetAtTime(Math.sin(w * Math.PI / 2), t, k);
-      e.lp.frequency.setTargetAtTime(1200 + 6000 * (0.3 + 0.7 * thr), t, k);
-      e.out.gain.setTargetAtTime(inMenu ? 0 : (0.34 + 0.2 * thr) * rk, t, 0.1);
+      e.lp.frequency.setTargetAtTime(Math.min(16000, (1200 + 6000 * (0.3 + 0.7 * thr)) * B), t, k);
+      e.out.gain.setTargetAtTime(inMenu ? 0 : (0.34 + 0.2 * thr) * rk * lv, t, 0.1);
+      s.f = (34 + r * 118) * P; s.r = r;
     } else if (e.kind === 'bike') {
       const r = v.crashT > 0 ? 0.15 : v.rpm;
-      const f = 42 + r * 205;
+      const f = (42 + r * 205) * P;
       e.o1.frequency.setTargetAtTime(f, t, k); e.o2.frequency.setTargetAtTime(f * 0.5, t, k); e.lfo.frequency.setTargetAtTime(f * 0.25, t, k);
-      e.lp.frequency.setTargetAtTime(500 + 2600 * (0.3 + 0.7 * I.throttle) * r + (v.boosting ? 900 : 0), t, k);
-      e.out.gain.setTargetAtTime(inMenu ? 0 : (0.2 + 0.18 * I.throttle) * rk, t, 0.1);
+      e.lp.frequency.setTargetAtTime((500 + 2600 * (0.3 + 0.7 * I.throttle) * r + (v.boosting ? 900 : 0)) * B, t, k);
+      e.out.gain.setTargetAtTime(inMenu ? 0 : (0.2 + 0.18 * I.throttle) * rk * lv, t, 0.1);
     } else if (e.kind === 'heli') {
       const rot = v.rotor || 1;
-      e.lfo.frequency.setTargetAtTime(10 + Math.abs(I.lift) * 1.5 + Math.abs(I.pitch) * 1 + (v.boosting ? 1.5 : 0) + (v.cruise || 0) * 3, t, k);
-      e.w1.frequency.setTargetAtTime(1500 + rot * 300 + (v.boosting ? 250 : 0) + (v.cruise || 0) * 600, t, k);
-      e.lp.frequency.setTargetAtTime(300 + Math.abs(I.lift) * 120 + (v.cruise || 0) * 300, t, k);
-      e.out.gain.setTargetAtTime(inMenu ? 0 : (0.42 + (v.boosting ? 0.1 : 0)) * rk, t, 0.1);
+      e.lfo.frequency.setTargetAtTime((10 + Math.abs(I.lift) * 1.5 + Math.abs(I.pitch) * 1 + (v.boosting ? 1.5 : 0) + (v.cruise || 0) * 3) * P, t, k);
+      e.w1.frequency.setTargetAtTime((1500 + rot * 300 + (v.boosting ? 250 : 0) + (v.cruise || 0) * 600) * P, t, k);
+      e.lp.frequency.setTargetAtTime((300 + Math.abs(I.lift) * 120 + (v.cruise || 0) * 300) * B, t, k);
+      e.out.gain.setTargetAtTime(inMenu ? 0 : (0.42 + (v.boosting ? 0.1 : 0)) * rk * lv, t, 0.1);
     } else {
-      const r = v.rpm || 0.2; const f = 34 + r * 118;
-      e.o1.frequency.setTargetAtTime(f, t, k); e.lp.frequency.setTargetAtTime(260 + r * 900 + (v.boosting ? 400 : 0), t, k);
+      const r = v.rpm || 0.2; const f = (34 + r * 118) * P;
+      e.o1.frequency.setTargetAtTime(f, t, k); e.lp.frequency.setTargetAtTime((260 + r * 900 + (v.boosting ? 400 : 0)) * B, t, k);
       e.wg.gain.setTargetAtTime(Math.min(0.5, sp / 140), t, 0.1); e.bp.frequency.setTargetAtTime(600 + sp * 6, t, 0.1);
-      e.out.gain.setTargetAtTime(inMenu ? 0 : (0.22 + 0.16 * I.throttle) * rk, t, 0.1);
+      e.out.gain.setTargetAtTime(inMenu ? 0 : (0.22 + 0.16 * I.throttle) * rk * lv, t, 0.1);
     }
+    // the ride's engine beat and its layers (recorded engines only: the stand-in synths just take its pitch and tone)
+    if (e.tlfo) e.tlfo.frequency.setTargetAtTime(Math.max(0.5, V.trem.rate(s)), t, k);
+    if (e.lay) for (const { o, g, Y } of e.lay) { const [f, gn] = Y.at(s); o.frequency.setTargetAtTime(Math.max(10, f), t, k); g.gain.setTargetAtTime(gn, t, 0.1); }
     const ws = Math.min(1, (sp / 260) ** 1.6) * (inMenu ? 0 : 1);
     this.wind.g.gain.setTargetAtTime(ws * 0.35, t, 0.2); this.ambTone(this.wind, 400 + sp * 4, 500 + sp * 22, 0.2);
     // the recorded surf brings its own sets of waves; the hiss needed a slow swell painted on

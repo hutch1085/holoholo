@@ -289,7 +289,7 @@ function startGame() {
     $('#help .keys').innerHTML = TOUCH_HELP;
     if (matchMedia('(orientation: portrait)').matches && !game.save.rotTip) { game.save.rotTip = true; game.persist(); setTimeout(() => game.ui.toast('Tip: turn your phone sideways for a wider view'), 32000); }
   }
-  audio.setVehicle(game.player.kind);
+  audio.setVehicle(game.player.kind, game.player.rideId);
   if (audio.music) audio.music.studio = game.save.settings.musicStyle !== 'band';
   if (audio.music) audio.music.unlock();   // inside the Play tap: lets the radio's <audio> decks play later on phones
   game.liveHook();
