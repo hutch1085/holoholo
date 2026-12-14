@@ -9,7 +9,7 @@ import { WaterRouter } from './world/waterpath.js';
 import { shadowize } from './world/shadows.js';
 import { makeGiverCharacter } from './vehicles/cast.js';
 import { VB, PROP_MAT, outriggerCanoe, paddle, canopy, cooler } from './world/props.js';
-import { garageSave, bestRide } from './garage.js';
+import { garageSave, bestRide, RIDES, rideOf } from './garage.js';
 import { Hazards } from './hazards.js';
 
 const VCOL = { bike: '#ff8a3d', heli: '#3dd6ff', boat: '#5cff9d', photo: '#d58cff', gold: '#ffd23d', drop: '#ffe14a', fire: '#ff4d2e' };
@@ -585,7 +585,9 @@ export class Missions {
       st.phase = 'go';
       g.ui.flash(m.story ? g.ui.goalText(L) : (m.legs.length > 1 ? `Leg ${i + 1}/${m.legs.length}: ` : '') + VNAME[L.veh]);
     };
-    if (spawn) g.fade(async () => { await g.ensureRegion(spawn[0], spawn[1]); go(); await g.settle(4000); }, L.fade || (VNAME[L.veh] + ' ready'));
+    // (the caption names a borrowed ride's model when the line doesn't: "Cousin Kawika's bike · Trail bike")
+    const rn = L.ride && rideOf(L.veh, L.ride).name, cap = L.fade && rn && !L.fade.toLowerCase().includes(rn.toLowerCase().split(' ')[0]) ? `${L.fade} · ${rn}` : L.fade;
+    if (spawn) g.fade(async () => { await g.ensureRegion(spawn[0], spawn[1]); go(); await g.settle(4000); }, cap || (VNAME[L.veh] + ' ready'));
     else go();
   }
   legTarget(L) {
@@ -768,12 +770,15 @@ export class Missions {
     cols.forEach((c, i) => { const p = this.makeGiver({ skin: i % 4, shirt: c, hair: 'short', hairc: '#2a1a10' }); p.scale.setScalar(0.8); p.position.set(i % 2 ? 0.5 : -0.5, 0.6, -1.2 - Math.floor(i / 2) * 0.9); grp.add(p); });
     return grp;
   }
-  // the Garage ride a job wants for this kind of vehicle, if you own it (and haven't turned job picks off): for this
-  // job only (game.setVehicle asks whenever a vehicle is put down)
+  // the Garage ride a job wants for this kind of vehicle: for this job only (game.setVehicle asks whenever a vehicle is
+  // put down). A story leg on somebody's ride names it, and that's the ride, yours or not — Kawika's trail bike, his
+  // uncle's race boat (v88: the story said "Cousin Kawika's bike" and handed you Bo's street bike). Otherwise the ride
+  // that suits the job, if you own it and haven't turned job picks off.
   rideFor(kind) {
-    const m = this.active, G = garageSave(this.g.save); if (!m || !G.auto) return null;
-    const L = m.legs && this.st && m.legs[this.st.leg], want = (L && L.veh === kind && L.ride) || bestRide(m, kind);   // (a story leg can name its ride: Waipiʻo's road wants the trail bike)
-    if (!want || !G.own[kind].includes(want)) return null;
+    const m = this.active; if (!m) return null;
+    const G = garageSave(this.g.save), L = m.legs && this.st && m.legs[this.st.leg];
+    let want = L && L.veh === kind && L.ride && RIDES[kind].some((r) => r.id === L.ride) ? L.ride : null;
+    if (!want) { if (!G.auto) return null; want = bestRide(m, kind); if (!want || !G.own[kind].includes(want)) return null; }
     if (want !== G.ride[kind]) this.picked = true;
     return want;
   }
