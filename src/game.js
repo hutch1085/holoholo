@@ -211,10 +211,16 @@ export class Game {
     if ((this.vehicles[kind] && this.vehicles[kind].rideId) !== id) this.repaint(kind, id);
     return true;
   }
-  // the story hands you a ride (Kawika's trail bike, Noe's Sky Cam…): into the Garage, and say so
+  // the story hands you a ride (Kawika's trail bike, Noe's Sky Cam…): into the Garage, and say so. The one you finish the
+  // chapter sitting on stays your ride (v89: Noe's rescue kit flown home to Tutu's, Aunty Keala's "keep my boat for
+  // now"), so landing doesn't swap it back for Bo's
   storyGift(missionId) {
-    const got = giftFor(this.save, missionId);
-    for (const [k, r] of got) setTimeout(() => this.ui.toast(`New in your Garage: ${r.name}`), 1800);
+    const got = giftFor(this.save, missionId), G = garageSave(this.save);
+    for (const [k, r] of got) {
+      const on = !!this.player && this.player.kind === k && this.player.rideId === r.id;
+      if (on) G.ride[k] = r.id;
+      setTimeout(() => this.ui.toast(`New in your Garage: ${r.name}` + (on ? ' — it’s your ride now' : '')), 1800);
+    }
     if (got.length) this.persist();
     return got;
   }

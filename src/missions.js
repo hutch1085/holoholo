@@ -876,10 +876,13 @@ export class Missions {
   completeStory() {
     if (this.g.mp && this.active) this.g.mp.missionEnd(this.active, true, this.st ? this.st.t : 0, '');
     const g = this.g, m = this.active, st = this.st, t = st.t, prev = g.save.missions[m.id], first = !prev;
+    // a ride for the Garage (Kawika's trail bike, Noe's Sky Cam…), handed over before the chapter counts as done: once it
+    // does, garageSave quietly files the gift away itself and there's nothing new to say (v89: "New in your Garage" never
+    // showed, and the Rescue helicopter you flew home in went back to Bo's bird the moment you landed)
+    g.storyGift && g.storyGift(m.id);
     g.save.missions[m.id] = { medal: null, time: Math.min(t, prev && prev.time || 1e9) };
     if (g.save.ckpt && g.save.ckpt.id === m.id) delete g.save.ckpt;
     for (const id of m.lei || []) if (!g.save.lei.includes(id)) g.save.lei.push(id);
-    g.storyGift && g.storyGift(m.id);   // a ride for the Garage (Kawika's trail bike, Noe's Sky Cam…)
     const finale = !this.nextChapter() && m === this.story[this.story.length - 1];   // replaying an early chapter later isn't the finale
     if (finale) for (const k of Object.keys(REGION_NAME)) if (!g.save.islands.includes(k)) g.save.islands.push(k);
     const cash = first ? m.reward : Math.round(m.reward * 0.25);
