@@ -334,6 +334,8 @@ export class People {
     if (g.world.waikiki) g.world.waikiki.populate(this, focus, rnd);   // Waikīkī's beach crowd
     if (g.world.tutu) g.world.tutu.populate(this, focus, rnd);         // the family on Tutu's lawn
     if (g.world.hanalani) g.world.hanalani.populate(this, focus, rnd); // Hanalani's students
+    if (g.world.cats) g.world.cats.populate(this, focus, rnd);         // visitors among the cats on Lānaʻi
+    if (g.world.uh) g.world.uh.populate(this, focus, rnd);             // students at UH Manoa
     this.list = this.list.filter(p => !p.dead);
   }
   add(x, z, y, mode) {

@@ -9,8 +9,8 @@ Everything else in `public/` keeps the license of where it came from:
 - **Terrain:** AWS Terrain Tiles (Mapzen Terrarium; USGS 3DEP/NED, NOAA and GEBCO bathymetry). Coasts, harbors and reefs from NOAA NCEI CUDEM topobathy (public domain).
 - **Satellite imagery** (`img*`): Sentinel-2 cloudless 2025, s2maps.eu by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2025). **CC BY-NC-SA 4.0: non-commercial use only.**
 - **Painted map** (`pimg*`, Settings › Ground): © ESA WorldCover project 2021 / contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium, CC BY 4.0. Elevation from AWS Terrain Tiles.
-- **Reefs at 22 snorkel spots:** USDA Farm Service Agency, National Agriculture Imagery Program (NAIP) aerial photography 2021–22 (public domain).
-- **Roads, buildings, coastline, places and storefront names:** Overture Maps Foundation (release 2026-11-18), including © OpenStreetMap contributors. The road, building and place files are derived from this data and are available under the [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+- **Reefs at 22 snorkel spots; the layouts of the Lanaʻi Cat Sanctuary and of UH Manoa's ballfield, football field and amphitheatre:** USDA Farm Service Agency, National Agriculture Imagery Program (NAIP) aerial photography 2021–22 (public domain).
+- **Roads, buildings, land use, coastline, places and storefront names:** Overture Maps Foundation (release 2026-11-18), including © OpenStreetMap contributors. The road, building and place files are derived from this data and are available under the [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 - **Building heights and tower shapes:** measured from airborne lidar, USGS 3D Elevation Program and NOAA (public domain): the 2023 surveys of Oʻahu, Maui Nui and east Hawaiʻi Island (`HI_NOAAMauiOahu_1/2/3_B20`) and the Hawaiʻi Island survey of 2018–19 (`HI_Hawaii_Island_2017`), read from the USGS Entwine point tiles. Kauaʻi and Niʻihau keep the map data's own heights.
 
 ## Art (`public/art/`)

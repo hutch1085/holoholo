@@ -28,7 +28,7 @@ export function defaultSave(q) {
 }
 export class Game {
   constructor(world, audio, input) {
-    this.world = world; this.audio = audio; this.input = input; this.menu = 0; this.paused = false;
+    this.world = world; this.audio = audio; world.audio = audio; this.input = input; this.menu = 0; this.paused = false;
     const q = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && innerWidth < 1100) ? 0 : 2;
     this.save = this.load(q); this.upgrades = this.save.upgrades; this.radio = migrateRadio(this.save); this.liveMode = liveDial(); this.radio = this.save.radio = fitDial(this.radio, this.liveMode);
     this.objective = null; this.gps = null; this.waypoint = null; this.discT = 0; this.perf = { t: 0, n: 0, acc: 0 };

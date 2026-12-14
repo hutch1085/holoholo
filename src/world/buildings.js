@@ -252,7 +252,7 @@ export class Buildings {
     const ox = cell.b[0], oz = cell.b[1];
     const col = new THREE.Color(), roofC = new THREE.Color();
     if (!this.paint) this.paint = PAINT.map(([lo, la, r, hmax, c]) => { const [x, z] = this.w.ll(lo, la); return { x, z, r, hmax, c: new THREE.Color(c) }; });
-    if (!this.skip) this.skip = LANDMARK_SPOTS.map(l => { const [x, z] = this.w.ll(...l.at); return { x, z, r: l.r }; });
+    this.spots();
     // fl = (layer, ground-floor layer or -1, kind: 0 facade, 1 sloped roof, 2 flat roof, 3 gable)
     let L0 = -1, L1 = -1, KD = 0;
     const vert = (x, y, z, nx, ny, nz, c, u, v, hh) => { P.push(x - ox, y, z - oz); N.push(nx, ny, nz); Cc.push(c.r, c.g, c.b); W.push(u, v, hh); FL.push(L0, L1, KD); return P.length / 3 - 1; };
@@ -284,7 +284,7 @@ export class Buildings {
     // air beside the Rainbow Tower: it stands on the ground instead
     if (!cell.grounded) {
       cell.grounded = true;
-      const skipped = (o) => this.skip.some(k => Math.abs(o.cx - k.x) < k.r && Math.abs(o.cz - k.z) < k.r);
+      const skipped = (o) => this.skip.some(k => spotHit(k, o.cx, o.cz));
       const inside = (q, x, z) => { const P2 = q.pts, n = P2.length / 2; let c = false; for (let i = 0, j = n - 1; i < n; j = i++) { const zi = P2[i * 2 + 1], zj = P2[j * 2 + 1]; if ((zi > z) !== (zj > z) && x < P2[j * 2] + (P2[i * 2] - P2[j * 2]) * (z - zj) / (zi - zj)) c = !c; } return c; };
       for (const o of list) if (o.minh > 0.5 && !skipped(o)) {
         let held = false;
@@ -294,7 +294,7 @@ export class Buildings {
     }
     for (const o of list) {
       if (tallOnly && o.h < 16 && o.r < 45) continue;
-      if (this.skip.some(k => Math.abs(o.cx - k.x) < k.r && Math.abs(o.cz - k.z) < k.r)) continue;   // a hand-built landmark stands here
+      if (this.skip.some(k => spotHit(k, o.cx, o.cz))) continue;   // a hand-built landmark stands here
       const tall = o.h > 14;
       const hv = hash2(Math.round(o.hx ?? o.cx), Math.round(o.hz ?? o.cz)), k16 = Math.floor(hv * 16);   // (hx/hz: where a footprint trimmed off the road first stood)
       col.copy(tall ? TALLW[(o.wall + k16) & 7] : WALLS[(o.wall + k16) & 15]);
@@ -619,14 +619,22 @@ export class Buildings {
     for (const c of this.cellsIn(x0 - 60, z0 - 60, x1 + 60, z1 + 60)) for (const o of this.decode(c)) if (o.cx + o.r >= x0 && o.cx - o.r <= x1 && o.cz + o.r >= z0 && o.cz - o.r <= z1) out.push(o);
     return out;
   }
+  // the footprints the hand-built landmarks stand in for (a box round a point, or a lon/lat outline: poly). walk: an open
+  // place (a ballpark, a field, an amphitheatre) — its footprint neither blocks you nor holds a roof up (v92: the Les
+  // Murakami Stadium outline would have stood an invisible 160 m block over the ballfield)
+  spots() {
+    if (!this.skip) { this.skip = LANDMARK_SPOTS.map(l => { if (l.poly) { const P = l.poly.map(p => this.w.ll(...p)), xs = P.map(p => p[0]), zs = P.map(p => p[1]); return { P, b: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)], walk: !!l.walk }; } const [x, z] = this.w.ll(...l.at); return { x, z, r: l.r, walk: !!l.walk }; }); this.open = this.skip.filter(k => k.walk); }
+    return this.skip;
+  }
   // circle-vs-building collision; returns {nx,nz,depth,top} or null
   // force: decode cells that haven't been built yet (for placing things far from the camera)
   collide(x, z, r, y, force = false) {
-    let best = null;
+    this.spots(); let best = null;
     for (const c of this.cellsIn(x - r - 60, z - r - 60, x + r + 60, z + r + 60)) {
       if (!force && !c.dec && !c.mesh) continue;
       for (const o of this.decode(c)) {
         if (Math.abs(o.cx - x) > o.r + r || Math.abs(o.cz - z) > o.r + r) continue;
+        if (this.open.length && this.open.some(k => spotHit(k, o.cx, o.cz))) continue;
         if (y !== undefined && (y > o.top + 0.3 || y < o.base - 3 || (o.minh > 3 && y + 2.4 < o.ground + o.minh))) continue;   // under a raised canopy (drive-throughs, porte-cochères)
         const res = circlePoly(x, z, r, o.pts);
         if (res && (!best || res.depth > best.depth)) { res.top = o.top; res.o = o; best = res; }
@@ -636,13 +644,20 @@ export class Buildings {
   }
   // the highest roof straight over (x, z), -1e9 if none (force: decode cells not built yet — a far helipad's roof)
   roofAt(x, z, force = false) {
-    let top = -1e9;
+    this.spots(); let top = -1e9;
     for (const c of this.cellsIn(x - 1, z - 1, x + 1, z + 1)) {
       if (!force && !c.dec && !c.mesh) continue;
-      for (const o of this.decode(c)) { if (Math.abs(o.cx - x) > o.r || Math.abs(o.cz - z) > o.r) continue; if (pip(x, z, o.pts) && o.top > top) top = o.top; }
+      for (const o of this.decode(c)) { if (Math.abs(o.cx - x) > o.r || Math.abs(o.cz - z) > o.r) continue; if (this.open.length && this.open.some(k => spotHit(k, o.cx, o.cz))) continue; if (pip(x, z, o.pts) && o.top > top) top = o.top; }
     }
     return top;
   }
+}
+// is (x, z) in a landmark spot: inside its outline, or within its box
+function spotHit(k, x, z) {
+  if (!k.P) return Math.abs(x - k.x) < k.r && Math.abs(z - k.z) < k.r;
+  if (x < k.b[0] || x > k.b[2] || z < k.b[1] || z > k.b[3]) return false;
+  let c = false; const P = k.P; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; }
+  return c;
 }
 function pip(x, z, p) {
   let inside = false; const n = p.length / 2;

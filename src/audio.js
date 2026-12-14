@@ -232,6 +232,16 @@ export class Audio {
     this.roosterT = (this.roosterT ?? 40) - dt;
     if (this.roosterT < 0) { this.roosterT = 70 + Math.random() * 110; if (bw > 0.1 && Math.random() < 0.45) this.play('rooster', 0.16 + Math.random() * 0.12, 0.95 + Math.random() * 0.1, { lp: 3000 + Math.random() * 3000 }); }
   }
+  // a cat at the Lānaʻi Cat Sanctuary: a short "mi-aow", the voice rising then falling through two formants
+  meow(vol = 0.3, pitch = 1) {
+    if (!this.on || !this.ctx) return; const ctx = this.ctx, t = ctx.currentTime + 0.01, d = 0.42 + Math.random() * 0.35, f0 = 480 * pitch;
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f0 * 0.85, t); o.frequency.linearRampToValueAtTime(f0 * 1.45, t + d * 0.35); o.frequency.linearRampToValueAtTime(f0 * 0.9, t + d);
+    const b1 = ctx.createBiquadFilter(); b1.type = 'bandpass'; b1.Q.value = 4; b1.frequency.setValueAtTime(700, t); b1.frequency.linearRampToValueAtTime(1400, t + d * 0.4); b1.frequency.linearRampToValueAtTime(800, t + d);
+    const b2 = ctx.createBiquadFilter(); b2.type = 'bandpass'; b2.Q.value = 6; b2.frequency.value = 2600 * pitch;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.06); g.gain.setValueAtTime(vol, t + d * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    const g2 = ctx.createGain(); g2.gain.value = 0.35;
+    o.connect(b1); o.connect(b2); b2.connect(g2); b1.connect(g); g2.connect(g); g.connect(this.sfx); o.start(t); o.stop(t + d + 0.05);
+  }
   // ---------- sfx helpers ----------
   env(node, t, a, peak, dec) { node.gain.setValueAtTime(0.0001, t); node.gain.linearRampToValueAtTime(peak, t + a); node.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); }
   tone(type, f0, f1, dur, vol, when = 0, dest = null) {

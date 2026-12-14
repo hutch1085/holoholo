@@ -983,6 +983,8 @@ export class Sites {
   blocks(x, z) {
     if (this.w.punahou && this.w.punahou.blocks(x, z)) return true;
     if (this.w.hanalani && this.w.hanalani.blocks(x, z)) return true;   // Hanalani's campus and the ball field next door
+    if (this.w.cats && this.w.cats.blocks(x, z)) return true;   // the Lānaʻi Cat Sanctuary
+    if (this.w.uh && this.w.uh.blocks(x, z)) return true;       // UH Manoa's fields, stands, amphitheatre, fountain and mall
     const L = this.grid.get(Math.floor(x / 400) * 100003 + Math.floor(z / 400)); if (!L) return false;
     for (const it of L) for (const [cx, cz, r] of this.clearOf(it)) if (Math.abs(cx - x) < r && Math.abs(cz - z) < r && (cx - x) ** 2 + (cz - z) ** 2 < r * r) return true;
     return false;
@@ -1052,6 +1054,10 @@ export class Sites {
     const tt = this.w.tutu && this.w.tutu.collide(x, z, r);   // Tutu's house and carport
     const hn = this.w.hanalani && this.w.hanalani.collide(x, z, r, y);   // Hanalani's buses, sign, pavilion, playgrounds
     if (hn && (!best || hn.depth > best.depth)) best = hn;
+    const ct = this.w.cats && this.w.cats.collide(x, z, r, y);   // the cat sanctuary's fences, huts and the bus
+    if (ct && (!best || ct.depth > best.depth)) best = ct;
+    const uh = this.w.uh && this.w.uh.collide(x, z, r, y);   // UH's stands, outfield wall, light towers, the fountain, the sign
+    if (uh && (!best || uh.depth > best.depth)) best = uh;
     if (tt && (!best || tt.depth > best.depth)) best = tt;
     const sk = this.w.skyline && this.w.skyline.collide(x, z, r, y);   // the Skyline's columns, station frames and stair towers
     if (sk && (!best || sk.depth > best.depth)) best = sk;

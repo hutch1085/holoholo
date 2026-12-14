@@ -22,6 +22,8 @@ import { Waikiki } from './waikiki.js';
 import { Signs } from './signs.js';
 import { Tutu } from './tutu.js';
 import { Hanalani } from './hanalani.js';
+import { Cats } from './cats.js';
+import { UH } from './uh.js';
 import { Barriers } from './barriers.js';
 import { approachRails } from './rails.js';
 import { Sites } from './sites.js';
@@ -137,6 +139,8 @@ export class World {
     this.signs ||= new Signs(this);       // storefront signs: real shop names, invented local shops
     this.tutu ||= new Tutu(this);         // Tutu's house in Kāneʻohe, where chapter 1 lands
     this.hanalani ||= new Hanalani(this); // Hanalani Schools in Mililani, where chapter 2 picks up Cousin Hiʻilei
+    this.cats ||= new Cats(this);         // the Lānaʻi Cat Sanctuary, and its cats
+    this.uh ||= new UH(this);             // the University of Hawaiʻi at Manoa
     this.barriers ||= new Barriers(this); // freeway barriers: on and off at the ramps
     this.windfarms ||= new WindFarms(this);   // every wind turbine in the islands, turning into the trades
     this.structGroup = new THREE.Group(); this.structGroup.name = 'structures'; this.structT = 0;
@@ -146,7 +150,7 @@ export class World {
     // town streets and trees are planted as each close terrain tile is painted
     this.onCompose = (n, ctx, px) => { if (n.z !== 16) return; if (this.art) this.veg.plant(n, ctx, px); this.streets.plant(n); };
     const s = this.scene;
-    s.add(this.sky.dome, this.sky.sun, this.sky.hemi, this.terrain.group, this.structGroup, this.water.mesh, this.sky.clouds, this.buildings.group, this.veg.group, this.streets.group, this.landmarks.group, this.sites.group, this.pierGroup, this.inlandGroup, this.punahou.group, this.waikiki.group, this.signs.group, this.tutu.group, this.hanalani.group, this.barriers.group, this.skyline.group, this.lahaina.group, this.windfarms.group);
+    s.add(this.sky.dome, this.sky.sun, this.sky.hemi, this.terrain.group, this.structGroup, this.water.mesh, this.sky.clouds, this.buildings.group, this.veg.group, this.streets.group, this.landmarks.group, this.sites.group, this.pierGroup, this.inlandGroup, this.punahou.group, this.waikiki.group, this.signs.group, this.tutu.group, this.hanalani.group, this.cats.group, this.uh.group, this.barriers.group, this.skyline.group, this.lahaina.group, this.windfarms.group);
     s.fog = this.sky.fog;
     this.shadows = new SunShadows(this);
     this.sky.seedClouds(this.heights, Object.entries(meta.regions).map(([k, r]) => ({ k, b: r.bounds })), this.quality ?? 2);
@@ -389,6 +393,8 @@ export class World {
     this.signs.update(dt, focus);
     this.tutu.update(dt, focus);
     this.hanalani.update(dt, focus);
+    this.cats.update(dt, focus);
+    this.uh.update(dt, focus);
     this.barriers.update(dt, focus);
     this.skyline.update(dt, focus); this.lahaina.update(dt, focus); this.windfarms.update(dt, focus);
     // structures: build meshes nearest-first within a frame budget; refresh terrain cut-outs at 4 Hz
