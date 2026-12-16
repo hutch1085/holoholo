@@ -350,6 +350,8 @@ export class Music {
   get name() { return typeof this.song === 'string' ? 'Live radio' : SONGS[this.song].name; }
   fadeAll(fn) { fn(this.fadeG.gain); fn(this.dryG.gain); }
   start(i) {
+    if (this.held) { this.song = i; this.playing = true; this.heldStart = true; this.stopClip(0.05); return; }   // (a mission card is up: it starts when the card closes)
+    if (this._decks) for (const d of this._decks) d.heldPause = false;
     this.song = i; this.step = 0; this.next = this.ctx.currentTime + 0.1; this.playing = true; this.rnd = mulberry(7 + (typeof i === 'number' ? i : 0) * 13);
     const t = this.ctx.currentTime; this.fadeAll(g => { g.cancelScheduledValues(t); g.setValueAtTime(0.0001, t); g.linearRampToValueAtTime(1, t + 0.6); });
     this.stopClip(0.05);
@@ -425,7 +427,30 @@ export class Music {
   hangUp(d) { if (!d || d.el.dataset.trk !== 'live') return; d.el.removeAttribute('src'); delete d.el.dataset.trk; try { d.el.load(); } catch (e) { } }
   // the tab went into the background: a live stream would keep downloading into a muted graph, so hang up; call back on return
   pauseLive() { const d = this.deck; if (d && d.el.dataset.trk === 'live') { this.trackTok++; clearTimeout(this.liveWD); d.el.pause(); this.hangUp(d); this.liveParked = this.song; } }
-  resumeLive() { const s = this.liveParked; this.liveParked = null; if (s && this.playing && this.song === s) this.playLive(s); }
+  resumeLive() { if (this.held) return; const s = this.liveParked; this.liveParked = null; if (s && this.playing && this.song === s) this.playLive(s); }   // (not while a mission card holds the radio: it calls back when the card closes)
+  // a mission card is up (a job's offer, a story line, how it went): the radio pauses — a song stops where it is, a live
+  // station hangs up, the band stops — and picks up again once the last card closes. The pick-up waits a moment, so
+  // cards that follow one another (a story line, then the chapter's results) don't let a blip of music through
+  hold(on) {
+    this.holds = Math.max(0, (this.holds || 0) + (on ? 1 : -1));
+    if (this.holds > 0) {
+      clearTimeout(this.relT); if (this.held) return; this.held = true;
+      const t = this.ctx.currentTime; this.fadeAll(g => { g.cancelScheduledValues(t); g.setTargetAtTime(0.0001, t, 0.06); });
+      clearTimeout(this.pauseT); this.pauseT = setTimeout(() => { if (!this.held) return; const d = this.deck; if (d && d.el.dataset.trk === 'live') this.pauseLive(); else if (d && this.clip && !d.el.paused) { d.el.pause(); d.heldPause = true; } }, 260);   // (once it's faded)
+      return;
+    }
+    if (this.held) { clearTimeout(this.relT); this.relT = setTimeout(() => this.release(), 350); }
+  }
+  release() {
+    if (this.holds > 0 || !this.held) return; this.held = false;
+    if (!this.playing) return;
+    if (this.heldStart) { this.heldStart = false; this.start(this.song); return; }   // a station picked meanwhile
+    const t = this.ctx.currentTime; this.fadeAll(g => { g.cancelScheduledValues(t); g.setValueAtTime(0.0001, t); g.linearRampToValueAtTime(1, t + 0.6); });
+    const d = this.deck;
+    if (this.liveParked) this.resumeLive();
+    else if (d && d.heldPause) { d.heldPause = false; const p = d.el.play(); if (p && p.catch) p.catch(() => {}); }
+    if (this.band) this.next = this.ctx.currentTime + 0.1;   // (the band starts on the beat it's at, not a burst of the notes it missed)
+  }
   // buffer the next song on the idle deck while this one plays
   preload(d, name) { if (!d || !name || d.el.dataset.trk === name || !d.ok) return; d.el.src = 'audio/' + name + '.mp3'; d.el.dataset.trk = name; d.el.preload = 'auto'; try { d.el.load(); } catch (e) { } }
   loadClip(n) {
@@ -460,7 +485,7 @@ export class Music {
   stopClip(fade = 0.3) { clearTimeout(this.clipT); clearTimeout(this.liveWD); this.trackTok++; this.clip = null; const d = this.deck; if (!d) return; const t = this.ctx.currentTime; d.g.gain.cancelScheduledValues(t); d.g.gain.setTargetAtTime(0.0001, t, fade); setTimeout(() => { if (!this.clip || this.deck !== d) { d.el.pause(); this.hangUp(d); } }, fade * 5000 + 60); }
   setStudio(on) { if (this.studio === on) return; this.studio = on; if (this.playing) { if (on) this.start(this.song); else { this.stopClip(0.4); this.band = true; this.next = this.ctx.currentTime + 0.1; } } }
   switchTo(i) { if (this.playing && this.song === i) return; if (!this.playing) return this.start(i); const t = this.ctx.currentTime; this.fadeAll(g => g.setTargetAtTime(0.0001, t, 0.15)); clearTimeout(this.sw); this.sw = setTimeout(() => this.start(i), 450); }
-  stop() { this.playing = false; const t = this.ctx.currentTime; this.fadeAll(g => g.setTargetAtTime(0.0001, t, 0.3)); this.stopClip(0.3); }
+  stop() { this.playing = false; this.heldStart = false; if (this._decks) for (const d of this._decks) d.heldPause = false; const t = this.ctx.currentTime; this.fadeAll(g => g.setTargetAtTime(0.0001, t, 0.3)); this.stopClip(0.3); }
   duck(v) { this.a.duck.gain.setTargetAtTime(v ? 0.35 : 1, this.ctx.currentTime, 0.25); }
   ks(midi, bright, dur) {
     const key = midi + ':' + bright; if (this.cache.has(key)) return this.cache.get(key);
@@ -515,7 +540,7 @@ export class Music {
     return Number.isFinite(n) ? n : 67;
   }
   tick() {
-    if (!this.playing || !this.a.on || !this.band) return;
+    if (!this.playing || !this.a.on || !this.band || this.held) return;
     const ctx = this.ctx, S = SONGS[this.song], sixteenth = 60 / S.bpm / 4;
     while (this.next < ctx.currentTime + 0.25) { this.play(this.step, this.next, S); this.step++; this.next += sixteenth * (this.step % 2 === 1 && (S.style === 'slack' || S.style === 'night') ? 1.08 : (this.step % 2 === 1 ? 1 : 0.92)); }
   }

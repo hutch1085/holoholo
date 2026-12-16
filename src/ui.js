@@ -561,11 +561,11 @@ export class UI {
     d.querySelector('.por').innerHTML = portrait(ch, 110);
     d.querySelector('.nm').textContent = ch.name; d.querySelector('.rl').textContent = ch.role;
     d.querySelector('.say').textContent = this.you(text); d.querySelector('.opts').innerHTML = '';
-    d.classList.add('on', 'talk'); g.setMenu(true); g.audio.music && g.audio.music.duck(true); this.fitCard(d);
+    d.classList.add('on', 'talk'); g.setMenu(true); g.audio.music && g.audio.music.hold(true); this.fitCard(d);
     const go = d.querySelector('.go'), no = d.querySelector('.no'), label = go.textContent;
     go.textContent = 'Continue'; no.style.display = 'none';
     let shut = false;
-    const close = () => { if (shut) return; shut = true; d.classList.remove('on', 'talk'); go.textContent = label; no.style.display = ''; g.setMenu(false); g.audio.music && g.audio.music.duck(false); removeEventListener('keydown', key); g.input && g.input.edges.clear(); done && done(); };
+    const close = () => { if (shut) return; shut = true; d.classList.remove('on', 'talk'); go.textContent = label; no.style.display = ''; g.setMenu(false); g.audio.music && g.audio.music.hold(false); removeEventListener('keydown', key); g.input && g.input.edges.clear(); done && done(); };
     const key = (e) => { if (e.code === 'Enter' || e.code === 'KeyE' || e.code === 'Space' || e.code === 'Escape') { e.preventDefault(); g.audio.click(); close(); } };
     setTimeout(() => addEventListener('keydown', key), 350);
     go.onclick = () => { g.audio.click(); close(); };
@@ -630,9 +630,9 @@ export class UI {
       this.fitCard(d);
     };
     render();
-    d.classList.add('on'); g.setMenu(true); g.audio.music && g.audio.music.duck(true);
+    d.classList.add('on'); g.setMenu(true); g.audio.music && g.audio.music.hold(true);
     let shut = false;   // a double tap must not close twice (the menu count would drop under another open screen) or start twice
-    const close = () => { if (shut) return false; shut = true; d.classList.remove('on'); g.setMenu(false); g.audio.music && g.audio.music.duck(false); removeEventListener('keydown', key); g.input && g.input.edges.clear(); return true; };   // the closing key must not also pause / re-talk
+    const close = () => { if (shut) return false; shut = true; d.classList.remove('on'); g.setMenu(false); g.audio.music && g.audio.music.hold(false); removeEventListener('keydown', key); g.input && g.input.edges.clear(); return true; };   // the closing key must not also pause / re-talk
     const key = (e) => { if (e.code === 'Enter' || e.code === 'KeyE') { e.preventDefault(); if (close()) onPick(sel); } if (e.code === 'Escape') close(); };
     setTimeout(() => addEventListener('keydown', key), 150);
     d.querySelector('.go').onclick = () => { if (close()) onPick(sel); };
@@ -648,9 +648,9 @@ export class UI {
     chapterArt(d, m);
     d.querySelector('.say').textContent = `Eh, you came back! ${m.title} stay waiting — you already made ${done === 1 ? 'one stop' : done + ' stops'}, those stay saved. Next: ${legGoal(L, false)}. We go?`;
     d.querySelector('.opts').innerHTML = '';
-    d.classList.add('on'); g.setMenu(true); g.audio.music && g.audio.music.duck(true); this.fitCard(d);
+    d.classList.add('on'); g.setMenu(true); g.audio.music && g.audio.music.hold(true); this.fitCard(d);
     let shut = false;
-    const close = () => { if (shut) return false; shut = true; d.classList.remove('on'); g.setMenu(false); g.audio.music && g.audio.music.duck(false); removeEventListener('keydown', key); g.input && g.input.edges.clear(); return true; };
+    const close = () => { if (shut) return false; shut = true; d.classList.remove('on'); g.setMenu(false); g.audio.music && g.audio.music.hold(false); removeEventListener('keydown', key); g.input && g.input.edges.clear(); return true; };
     const key = (e) => { if (e.code === 'Enter' || e.code === 'KeyE') { e.preventDefault(); if (close()) onGo(); } if (e.code === 'Escape') close(); };
     setTimeout(() => addEventListener('keydown', key), 150);
     d.querySelector('.go').onclick = () => { if (close()) { g.audio.click(); onGo(); } };
@@ -671,9 +671,9 @@ export class UI {
     const nextTxt = X.next ? `<div class="wide"><span>Next</span><b>${esc(X.next.title)} — ${esc(g.missions.chars[X.next.giver].name)}${X.here ? ', right here' : ''}</b></div>` : '';
     r.querySelector('.stats').innerHTML = ok ? (m.story ? `<div><span>Lei</span><b>${g.save.lei.length} of 8</b></div><div><span>Earned</span><b>${fmtMoney(cash)}</b></div>${nextTxt}` : `<div><span>Time</span><b>${fmtTime(t)}</b></div>${par && medal !== 'gold' ? `<div><span>Gold</span><b>${fmtTime(par)}</b></div>` : ''}<div><span>Earned</span><b>${fmtMoney(cash)}</b></div>${first ? '<div><span>Bonus</span><b>First clear</b></div>' : ''}`) : `<div><span>Time</span><b>${fmtTime(t)}</b></div>`;
     r.querySelector('button.ok').textContent = X.onClose ? 'Next chapter' : 'Continue';
-    r.classList.add('on'); g.setMenu(true); this.fitCard(r);
+    r.classList.add('on'); g.setMenu(true); g.audio.music && g.audio.music.hold(true); this.fitCard(r);   // (the radio pauses while a mission card is up: Music.hold)
     let shut = false;
-    const close = () => { if (shut) return false; shut = true; r.classList.remove('on'); g.setMenu(false); removeEventListener('keydown', key); g.input && g.input.edges.clear(); if (X.onClose) setTimeout(X.onClose, 60); else if (X.finale) { setTimeout(() => this.banner('Lei of the Eight Islands', 'Every island is open — go play', 'gold'), 300); this.endRollAt = performance.now() + 16000; this.endRollWait(); } return true; };
+    const close = () => { if (shut) return false; shut = true; r.classList.remove('on'); g.setMenu(false); g.audio.music && g.audio.music.hold(false); removeEventListener('keydown', key); g.input && g.input.edges.clear(); if (X.onClose) setTimeout(X.onClose, 60); else if (X.finale) { setTimeout(() => this.banner('Lei of the Eight Islands', 'Every island is open — go play', 'gold'), 300); this.endRollAt = performance.now() + 16000; this.endRollWait(); } return true; };
     const key = (e) => { if (e.code === 'Enter' || e.code === 'KeyE' || e.code === 'Escape') { e.preventDefault(); close(); } };
     setTimeout(() => addEventListener('keydown', key), 400);
     r.querySelector('button.ok').onclick = () => { if (close()) g.audio.click(); };
